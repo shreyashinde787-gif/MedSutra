@@ -1,0 +1,20 @@
+# Python virtual environment
+.venv/
+__pycache__/
+
+# Node / React frontend
+node_modules/
+dist/
+.env
+.env.*
+
+# Java / Spring Boot backend
+target/
+*.jar
+.mvn/wrapper/maven-wrapper.jar
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
