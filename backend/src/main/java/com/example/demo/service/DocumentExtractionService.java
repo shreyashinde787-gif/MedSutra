@@ -1,41 +1,84 @@
 package com.example.demo.service;
 
 import com.example.demo.dto.ExtractedDocumentDTO;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.core.io.Resource;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.util.MimeType;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class DocumentExtractionService {
 
-    private final ChatClient chatClient;
+    @Value("${GEMINI_API_KEY:}")
+    private String geminiApiKey;
 
-    public DocumentExtractionService(ChatClient.Builder chatClientBuilder) {
-        this.chatClient = chatClientBuilder.build();
-    }
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final RestTemplate restTemplate = new RestTemplate();
 
-    public ExtractedDocumentDTO extractFromImage(Resource imageResource, MimeType mimeType) {
-        String systemPrompt = """
-                You are a clinical medical record extraction assistant.
-                Analyze the provided medical document image (prescription, lab report, or discharge summary).
-                Extract:
-                1. documentType: PRESCRIPTION, LAB_REPORT, or DISCHARGE_SUMMARY.
-                2. documentDate: in YYYY-MM-DD format (if missing, return null).
-                3. detectedAllergies: any mentioned drug or food allergies.
-                4. items: every medication, lab test result, or diagnosis.
-                   - category: MEDICATION, LAB_RESULT, or DIAGNOSIS
-                   - rawName: exact medicine brand name, lab test name, or condition
-                   - valueOrDosage: dosage/frequency for medicines, or numeric value + unit for lab tests
-                   - boundingBox: exact [ymin, xmin, ymax, xmax] coordinates normalized to a 0-1000 scale where that item appears in the image.
-                Be strictly accurate. Do not guess illegible text.
-                """;
+    public ExtractedDocumentDTO extractFromDocument(MultipartFile file) throws IOException {
+        if (geminiApiKey == null || geminiApiKey.isBlank()) {
+            throw new RuntimeException("GEMINI_API_KEY is not set in your backend environment variables.");
+        }
 
-        return chatClient.prompt()
-                .system(systemPrompt)
-                .user(u -> u.text("Extract all structured clinical entities and bounding boxes from this document.")
-                        .media(mimeType, imageResource))
-                .call()
-                .entity(ExtractedDocumentDTO.class);
+        String mimeType = file.getContentType() != null ? file.getContentType() : "image/jpeg";
+        String base64Data = Base64.getEncoder().encodeToString(file.getBytes());
+
+        String prompt = """
+            You are a clinical medical record extraction assistant.
+            Analyze this medical document (prescription, lab report, or discharge summary) and return ONLY valid JSON with no markdown backticks.
+            Use this exact schema:
+            {
+              "documentType": "PRESCRIPTION or LAB_REPORT or DIAGNOSIS",
+              "eventDate": "YYYY-MM-DD (use today's date if not visible on document)",
+              "items": [
+                {
+                  "category": "MEDICATION or LAB_RESULT or DIAGNOSIS or VITAL",
+                  "rawName": "Exact medicine brand name, test name, or diagnosis",
+                  "normalizedSalt": "Generic active chemical salt if medication, else null",
+                  "valueOrDosage": "Dosage/frequency (e.g. 500mg twice daily) or lab reading (e.g. 11.2 g/dL)"
+                }
+              ]
+            }
+            """;
+
+        Map<String, Object> requestBody = Map.of(
+            "contents", List.of(
+                Map.of("parts", List.of(
+                    Map.of("text", prompt),
+                    Map.of("inline_data", Map.of(
+                        "mime_type", mimeType,
+                        "data", base64Data
+                    ))
+                ))
+            )
+        );
+
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiApiKey;
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        var entity = new HttpEntity<>(requestBody, headers);
+
+        ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+        JsonNode root = objectMapper.readTree(response.getBody());
+        String rawText = root.path("candidates").get(0).path("content").path("parts").get(0).path("text").asText();
+
+        String cleanedJson = rawText
+                .replaceAll("(?s)```json\\s*", "")
+                .replaceAll("(?s)```\\s*", "")
+                .trim();
+
+        return objectMapper.readValue(cleanedJson, ExtractedDocumentDTO.class);
     }
 }

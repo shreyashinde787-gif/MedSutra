@@ -1,17 +1,77 @@
 package com.example.demo.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.util.ArrayList;
 import java.util.List;
 
-public record ExtractedDocumentDTO(
-        String documentType, // PRESCRIPTION, LAB_REPORT, DISCHARGE_SUMMARY
-        String documentDate, // Format: YYYY-MM-DD
-        List<String> detectedAllergies,
-        List<ExtractedItem> items
-) {
-    public record ExtractedItem(
-            String category,          // MEDICATION, LAB_RESULT, DIAGNOSIS
-            String rawName,           // e.g., "Tab Dolo 650" or "HbA1c"
-            String valueOrDosage,     // e.g., "1-0-1 for 5 days" or "8.2 %"
-            List<Integer> boundingBox // [ymin, xmin, ymax, xmax] on 0-1000 scale
-    ) {}
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class ExtractedDocumentDTO {
+
+    private String documentType;
+    private String eventDate;
+    private List<ExtractedItem> items = new ArrayList<>();
+
+    public String getDocumentType() {
+        return documentType;
+    }
+
+    public void setDocumentType(String documentType) {
+        this.documentType = documentType;
+    }
+
+    public String getEventDate() {
+        return eventDate;
+    }
+
+    public void setEventDate(String eventDate) {
+        this.eventDate = eventDate;
+    }
+
+    public List<ExtractedItem> getItems() {
+        return items;
+    }
+
+    public void setItems(List<ExtractedItem> items) {
+        this.items = items;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ExtractedItem {
+        private String category;
+        private String rawName;
+        private String normalizedSalt;
+        private String valueOrDosage;
+
+        public String getCategory() {
+            return category;
+        }
+
+        public void setCategory(String category) {
+            this.category = category;
+        }
+
+        public String getRawName() {
+            return rawName;
+        }
+
+        public void setRawName(String rawName) {
+            this.rawName = rawName;
+        }
+
+        public String getNormalizedSalt() {
+            return normalizedSalt;
+        }
+
+        public void setNormalizedSalt(String normalizedSalt) {
+            this.normalizedSalt = normalizedSalt;
+        }
+
+        public String getValueOrDosage() {
+            return valueOrDosage;
+        }
+
+        public void setValueOrDosage(String valueOrDosage) {
+            this.valueOrDosage = valueOrDosage;
+        }
+    }
 }

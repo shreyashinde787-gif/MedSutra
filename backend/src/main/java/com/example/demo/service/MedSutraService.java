@@ -1,165 +1,240 @@
 package com.example.demo.service;
 
 import com.example.demo.dto.ExtractedDocumentDTO;
-import com.example.demo.model.*;
-import com.example.demo.repository.*;
-import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.core.io.ByteArrayResource;
+import com.example.demo.model.MedicalDocument;
+import com.example.demo.model.MedicalEvent;
+import com.example.demo.model.SafetyAlert;
+import com.example.demo.model.User;
+import com.example.demo.repository.MedicalDocumentRepository;
+import com.example.demo.repository.MedicalEventRepository;
+import com.example.demo.repository.SafetyAlertRepository;
+import com.example.demo.repository.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.MimeTypeUtils;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.*;
 import java.time.LocalDate;
-import java.util.*;
-import java.util.stream.Collectors;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class MedSutraService {
+
+    @Value("${GEMINI_API_KEY:}")
+    private String geminiApiKey;
 
     private final UserRepository userRepository;
     private final MedicalDocumentRepository documentRepository;
     private final MedicalEventRepository eventRepository;
     private final SafetyAlertRepository alertRepository;
     private final DocumentExtractionService extractionService;
-    private final SaltNormalizerService saltNormalizer;
-    private final ConflictDetectionService conflictService;
-    private final ChatClient chatClient;
+
+    private final RestTemplate restTemplate = new RestTemplate();
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private static final Map<String, String> COMMON_BRAND_SALTS = Map.ofEntries(
+            Map.entry("dolo", "Paracetamol"),
+            Map.entry("crocin", "Paracetamol"),
+            Map.entry("calpol", "Paracetamol"),
+            Map.entry("augmentin", "Amoxicillin + Clavulanic Acid"),
+            Map.entry("mox", "Amoxicillin"),
+            Map.entry("azithral", "Azithromycin"),
+            Map.entry("combiflam", "Ibuprofen + Paracetamol"),
+            Map.entry("brufen", "Ibuprofen"),
+            Map.entry("pan", "Pantoprazole"),
+            Map.entry("ecosprin", "Aspirin")
+    );
 
     public MedSutraService(
             UserRepository userRepository,
             MedicalDocumentRepository documentRepository,
             MedicalEventRepository eventRepository,
             SafetyAlertRepository alertRepository,
-            DocumentExtractionService extractionService,
-            SaltNormalizerService saltNormalizer,
-            ConflictDetectionService conflictService,
-            ChatClient.Builder chatClientBuilder) {
+            DocumentExtractionService extractionService) {
         this.userRepository = userRepository;
         this.documentRepository = documentRepository;
         this.eventRepository = eventRepository;
         this.alertRepository = alertRepository;
         this.extractionService = extractionService;
-        this.saltNormalizer = saltNormalizer;
-        this.conflictService = conflictService;
-        this.chatClient = chatClientBuilder.build();
     }
 
-    @Transactional
     public Map<String, Object> processUploadedDocument(UUID patientId, MultipartFile file) throws IOException {
         User patient = userRepository.findById(patientId)
                 .orElseThrow(() -> new RuntimeException("Patient not found"));
 
-        // 1. Save file locally under backend/uploads/
-        Path uploadDir = Paths.get("uploads");
-        Files.createDirectories(uploadDir);
-        String storedFileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
-        Path filePath = uploadDir.resolve(storedFileName);
-        Files.write(filePath, file.getBytes());
+        ExtractedDocumentDTO extracted = extractionService.extractFromDocument(file);
+        String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "Medical_Record";
 
-        // 2. Call Gemini Vision to extract structured medical entities + bounding boxes
-        ByteArrayResource imageResource = new ByteArrayResource(file.getBytes());
-        String contentType = file.getContentType() != null ? file.getContentType() : "image/jpeg";
-        ExtractedDocumentDTO extracted = extractionService.extractFromImage(
-                imageResource, MimeTypeUtils.parseMimeType(contentType));
+        MedicalDocument doc = new MedicalDocument();
+        doc.setPatient(patient);
+        doc.setFileName(originalName);
+        doc.setFileUrl("/uploads/" + UUID.randomUUID() + "_" + originalName);
+        doc.setDocumentType(extracted.getDocumentType() != null ? extracted.getDocumentType() : "RECORD");
+        doc.setUploadedAt(LocalDateTime.now());
+        MedicalDocument savedDoc = documentRepository.save(doc);
 
-        // 3. Save Document Metadata
-        MedicalDocument doc = MedicalDocument.builder()
-                .patient(patient)
-                .fileName(file.getOriginalFilename())
-                .fileUrl("/uploads/" + storedFileName)
-                .documentType(extracted.documentType() != null ? extracted.documentType() : "PRESCRIPTION")
-                .build();
-        doc = documentRepository.save(doc);
+        LocalDate parsedDate = LocalDate.now();
+        if (extracted.getEventDate() != null && !extracted.getEventDate().isBlank()) {
+            try {
+                parsedDate = LocalDate.parse(extracted.getEventDate().trim());
+            } catch (Exception ignored) {
+                parsedDate = LocalDate.now();
+            }
+        }
 
-        // 4. Update patient allergies if newly detected
-        if (extracted.detectedAllergies() != null && !extracted.detectedAllergies().isEmpty()) {
-            for (String allergy : extracted.detectedAllergies()) {
-                if (!patient.getKnownAllergies().contains(allergy)) {
-                    patient.getKnownAllergies().add(allergy);
+        List<MedicalEvent> existingEvents = eventRepository.findByPatientIdOrderByEventDateDesc(patientId);
+        List<MedicalEvent> newlyCreatedEvents = new ArrayList<>();
+
+        if (extracted.getItems() != null) {
+            for (ExtractedDocumentDTO.ExtractedItem item : extracted.getItems()) {
+                String rawName = item.getRawName() != null ? item.getRawName() : "Clinical Entry";
+                String category = item.getCategory() != null ? item.getCategory().toUpperCase() : "MEDICATION";
+
+                String salt = item.getNormalizedSalt();
+                if (salt == null || salt.isBlank()) {
+                    salt = resolveCommonSalt(rawName);
                 }
-            }
-            userRepository.save(patient);
-        }
 
-        // 5. Parse Date & Save Normalized Medical Events
-        LocalDate eventDate = parseDateOrDefault(extracted.documentDate());
-        List<MedicalEvent> savedEvents = new ArrayList<>();
+                MedicalEvent event = new MedicalEvent();
+                event.setPatient(patient);
+                event.setDocument(savedDoc);
+                event.setEventDate(parsedDate);
+                event.setCategory(category);
+                event.setRawName(rawName);
+                event.setNormalizedSalt(salt);
+                event.setValueOrDosage(item.getValueOrDosage());
+                event.setVerifiedByDoctor(false);
 
-        if (extracted.items() != null) {
-            for (ExtractedDocumentDTO.ExtractedItem item : extracted.items()) {
-                String salt = "MEDICATION".equalsIgnoreCase(item.category())
-                        ? saltNormalizer.normalizeToSalt(item.rawName())
-                        : null;
+                MedicalEvent savedEvent = eventRepository.save(event);
+                newlyCreatedEvents.add(savedEvent);
 
-                List<Integer> box = item.boundingBox();
-                MedicalEvent event = MedicalEvent.builder()
-                        .patient(patient)
-                        .document(doc)
-                        .eventDate(eventDate)
-                        .category(item.category())
-                        .rawName(item.rawName())
-                        .normalizedSalt(salt)
-                        .valueOrDosage(item.valueOrDosage())
-                        .boxYMin(box != null && box.size() == 4 ? box.get(0) : null)
-                        .boxXMin(box != null && box.size() == 4 ? box.get(1) : null)
-                        .boxYMax(box != null && box.size() == 4 ? box.get(2) : null)
-                        .boxXMax(box != null && box.size() == 4 ? box.get(3) : null)
-                        .build();
-
-                savedEvents.add(eventRepository.save(event));
+                runSafetyChecks(patient, savedEvent, existingEvents);
+                existingEvents.add(savedEvent);
             }
         }
-
-        // 6. Run Deterministic Conflict & Allergy Sentinel
-        List<SafetyAlert> newAlerts = conflictService.evaluateNewMedications(patient, savedEvents);
 
         return Map.of(
-                "document", doc,
-                "extractedEvents", savedEvents,
-                "triggeredAlerts", newAlerts
+                "document", savedDoc,
+                "extractedCount", newlyCreatedEvents.size(),
+                "events", newlyCreatedEvents
         );
     }
 
-    public String askMedicalAssistant(UUID patientId, String question, String language) {
-        List<MedicalEvent> events = eventRepository.findByPatientIdOrderByEventDateDesc(patientId);
-
-        String recordsContext = events.stream()
-                .map(e -> String.format("- [%s] (%s) %s | Salt: %s | Value/Dose: %s | Source Doc: %s | Verified: %s",
-                        e.getEventDate(), e.getCategory(), e.getRawName(),
-                        e.getNormalizedSalt() != null ? e.getNormalizedSalt() : "N/A",
-                        e.getValueOrDosage(),
-                        e.getDocument().getFileName(),
-                        e.isVerifiedByDoctor() ? "Yes" : "Pending"))
-                .collect(Collectors.joining("\n"));
-
-        String systemPrompt = """
-                You are MedSutra, a clinical medical history assistant.
-                Answer the patient's question in %s using ONLY the verified and extracted medical records below.
-                Rules:
-                1. Always cite the exact Date and Source Document name for every medical fact you mention.
-                2. If the answer is not present in the records, clearly say you do not have that record and advise consulting a doctor.
-                3. Never diagnose or prescribe new medication.
-                
-                Patient Medical Records:
-                %s
-                """.formatted(language != null ? language : "English", recordsContext);
-
-        return chatClient.prompt()
-                .system(systemPrompt)
-                .user(question)
-                .call()
-                .content();
+    private String resolveCommonSalt(String rawName) {
+        if (rawName == null) return null;
+        String lower = rawName.toLowerCase();
+        for (var entry : COMMON_BRAND_SALTS.entrySet()) {
+            if (lower.contains(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
-    private LocalDate parseDateOrDefault(String dateStr) {
+    private void runSafetyChecks(User patient, MedicalEvent newEvent, List<MedicalEvent> existingEvents) {
+        String medName = newEvent.getRawName() != null ? newEvent.getRawName().toLowerCase() : "";
+        String saltName = newEvent.getNormalizedSalt() != null ? newEvent.getNormalizedSalt().toLowerCase() : "";
+
+        if (patient.getKnownAllergies() != null) {
+            for (String allergy : patient.getKnownAllergies()) {
+                if (allergy == null || allergy.isBlank()) continue;
+                String a = allergy.trim().toLowerCase();
+                boolean penicillinCrossMatch = a.contains("penicillin")
+                        && (medName.contains("amoxicillin") || saltName.contains("amoxicillin"));
+
+                if (medName.contains(a) || saltName.contains(a) || penicillinCrossMatch) {
+                    SafetyAlert alert = new SafetyAlert();
+                    alert.setPatient(patient);
+                    alert.setAlertType("ALLERGY_CONFLICT");
+                    alert.setSeverity("CRITICAL");
+                    alert.setMessage("Allergy conflict: " + newEvent.getRawName() +
+                            (newEvent.getNormalizedSalt() != null ? " (" + newEvent.getNormalizedSalt() + ")" : "") +
+                            " conflicts with recorded allergy to " + allergy + ".");
+                    alert.setResolved(false);
+                    alert.setCreatedAt(LocalDateTime.now());
+                    alertRepository.save(alert);
+                }
+            }
+        }
+
+        if (!saltName.isBlank()) {
+            for (MedicalEvent existing : existingEvents) {
+                if (existing.getNormalizedSalt() != null
+                        && existing.getNormalizedSalt().equalsIgnoreCase(newEvent.getNormalizedSalt())
+                        && !existing.getRawName().equalsIgnoreCase(newEvent.getRawName())) {
+                    SafetyAlert alert = new SafetyAlert();
+                    alert.setPatient(patient);
+                    alert.setAlertType("DUPLICATE_SALT");
+                    alert.setSeverity("HIGH");
+                    alert.setMessage("Duplicate active ingredient (" + newEvent.getNormalizedSalt() +
+                            ") found in both " + existing.getRawName() + " and " + newEvent.getRawName() + ".");
+                    alert.setResolved(false);
+                    alert.setCreatedAt(LocalDateTime.now());
+                    alertRepository.save(alert);
+                    break;
+                }
+            }
+        }
+    }
+
+    public String askMedicalAssistant(UUID patientId, String question, String language) {
+        if (geminiApiKey == null || geminiApiKey.isBlank()) {
+            return "GEMINI_API_KEY is missing on the server. Please configure it and restart the backend.";
+        }
+
+        User patient = userRepository.findById(patientId)
+                .orElseThrow(() -> new RuntimeException("Patient not found"));
+        List<MedicalEvent> timeline = eventRepository.findByPatientIdOrderByEventDateDesc(patientId);
+
+        StringBuilder recordContext = new StringBuilder();
+        recordContext.append("Patient Name: ").append(patient.getFullName()).append("\n");
+        recordContext.append("Known Allergies: ").append(patient.getKnownAllergies()).append("\n");
+        recordContext.append("Clinical Timeline Records:\n");
+
+        if (timeline.isEmpty()) {
+            recordContext.append("- No medical documents or timeline entries uploaded yet.\n");
+        } else {
+            for (MedicalEvent ev : timeline) {
+                recordContext.append(String.format("- [%s] %s: %s (Salt: %s, Dosage/Value: %s)\n",
+                        ev.getEventDate(),
+                        ev.getCategory(),
+                        ev.getRawName(),
+                        ev.getNormalizedSalt() != null ? ev.getNormalizedSalt() : "N/A",
+                        ev.getValueOrDosage() != null ? ev.getValueOrDosage() : "N/A"));
+            }
+        }
+
+        String prompt = "You are MedSutra, a compassionate and accurate clinical record assistant.\n" +
+                "Respond strictly in " + language + ".\n" +
+                "Use the patient's medical timeline below to answer clearly and concisely.\n\n" +
+                recordContext + "\n" +
+                "User Request: " + question;
+
         try {
-            return (dateStr != null && !dateStr.isBlank()) ? LocalDate.parse(dateStr) : LocalDate.now();
+            Map<String, Object> body = Map.of(
+                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
+            );
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiApiKey;
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+
+            var entity = new HttpEntity<>(body, headers);
+            ResponseEntity<String> res = restTemplate.postForEntity(url, entity, String.class);
+            JsonNode root = objectMapper.readTree(res.getBody());
+            return root.path("candidates").get(0).path("content").path("parts").get(0).path("text").asText();
         } catch (Exception e) {
-            return LocalDate.now();
+            return "Unable to generate AI response right now: " + e.getMessage();
         }
     }
 }
