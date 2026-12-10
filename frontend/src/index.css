@@ -1,1 +1,51 @@
 @import "tailwindcss";
+
+@keyframes heartLubDub {
+  0%, 100% {
+    transform: scale(1);
+  }
+  14% {
+    transform: scale(1.24);
+  }
+  28% {
+    transform: scale(0.98);
+  }
+  42% {
+    transform: scale(1.16);
+  }
+  70% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ecgSweep {
+  0% {
+    stroke-dashoffset: 320;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes splashFadeOut {
+  0%, 82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.animate-heart-pump {
+  animation: heartLubDub 1.05s ease-in-out infinite;
+}
+
+.animate-ecg-line {
+  stroke-dasharray: 320;
+  animation: ecgSweep 1.6s linear infinite;
+}
+
+.animate-splash-exit {
+  animation: splashFadeOut 4.5s ease-in-out forwards;
+}

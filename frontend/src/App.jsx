@@ -24,6 +24,7 @@ import {
   Pill,
   FlaskConical,
   HeartPulse,
+  Heart,
   Calendar
 } from 'lucide-react';
 
@@ -48,17 +49,20 @@ const SIDEBAR_ITEMS = [
   { id: 'nutrition', label: 'Daily Diet & Vitamins', icon: Apple }
 ];
 
-// Color accents matching the winding infographic timeline reference
+// Logo-harmonized clinical teal/cyan/navy/coral infographic palette
 const TIMELINE_PALETTE = [
-  { ring: 'border-rose-500', dot: 'bg-rose-500', text: 'text-rose-600', bg: 'bg-rose-50', arc: 'border-t-rose-500 border-r-rose-500' },
-  { ring: 'border-amber-400', dot: 'bg-amber-400', text: 'text-amber-600', bg: 'bg-amber-50', arc: 'border-b-amber-400 border-l-amber-400' },
-  { ring: 'border-sky-500', dot: 'bg-sky-500', text: 'text-sky-600', bg: 'bg-sky-50', arc: 'border-t-sky-500 border-r-sky-500' },
-  { ring: 'border-orange-500', dot: 'bg-orange-500', text: 'text-orange-600', bg: 'bg-orange-50', arc: 'border-b-orange-500 border-l-orange-500' },
-  { ring: 'border-lime-600', dot: 'bg-lime-600', text: 'text-lime-700', bg: 'bg-lime-50', arc: 'border-t-lime-600 border-r-lime-600' },
-  { ring: 'border-pink-500', dot: 'bg-pink-500', text: 'text-pink-600', bg: 'bg-pink-50', arc: 'border-b-pink-500 border-l-pink-500' }
+  { ring: 'border-[#0E8A9D]', dot: 'bg-[#0E8A9D]', text: 'text-[#0B3B5B]', arc: 'border-t-[#0E8A9D] border-r-[#0E8A9D]' },
+  { ring: 'border-[#14B8A6]', dot: 'bg-[#14B8A6]', text: 'text-[#0F766E]', arc: 'border-b-[#14B8A6] border-l-[#14B8A6]' },
+  { ring: 'border-[#0284C7]', dot: 'bg-[#0284C7]', text: 'text-[#0369A1]', arc: 'border-t-[#0284C7] border-r-[#0284C7]' },
+  { ring: 'border-[#0B3B5B]', dot: 'bg-[#0B3B5B]', text: 'text-[#0B3B5B]', arc: 'border-b-[#0B3B5B] border-l-[#0B3B5B]' },
+  { ring: 'border-[#059669]', dot: 'bg-[#059669]', text: 'text-[#047857]', arc: 'border-t-[#059669] border-r-[#059669]' },
+  { ring: 'border-[#0891B2]', dot: 'bg-[#0891B2]', text: 'text-[#0E7490]', arc: 'border-b-[#0891B2] border-l-[#0891B2]' }
 ];
 
 export default function App() {
+  // 4.5-second pumping heart splash screen before dashboard
+  const [showSplash, setShowSplash] = useState(true);
+
   const [activePage, setActivePage] = useState('overview');
 
   // Patient directory & selection
@@ -98,6 +102,13 @@ export default function App() {
 
   const activeAlerts = summary?.alerts || [];
   const hasConflict = activeAlerts.length > 0;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowSplash(false);
+    }, 4500); // 4.5 seconds (strictly under 5 seconds)
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     fetchPatients();
@@ -375,75 +386,126 @@ export default function App() {
   };
 
   // ============================================================================
+  // 4.5-SECOND PUMPING HEART SPLASH SCREEN (STRICTLY UNDER 5 SECONDS)
+  // ============================================================================
+  if (showSplash) {
+    return (
+      <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#07263B] via-[#0B3B5B] to-[#0E7490] flex flex-col items-center justify-center text-white animate-splash-exit px-6">
+        {/* Ambient Teal Pulse Ring */}
+        <div className="relative flex items-center justify-center">
+          <div className="absolute w-44 h-44 rounded-full bg-teal-400/15 animate-ping" />
+          <div className="absolute w-36 h-36 rounded-full border border-cyan-300/30" />
+
+          {/* Pumping Heart Container */}
+          <div className="relative w-28 h-28 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
+            <Heart className="w-16 h-16 text-rose-400 fill-rose-500 animate-heart-pump drop-shadow-[0_0_18px_rgba(244,63,94,0.65)]" />
+          </div>
+        </div>
+
+        {/* Live ECG Pulse Line */}
+        <svg viewBox="0 0 260 48" className="w-64 h-12 mt-6 overflow-visible">
+          <path
+            d="M0 24 L65 24 L78 10 L92 38 L108 4 L124 44 L138 24 L260 24"
+            fill="none"
+            stroke="#2DD4BF"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="animate-ecg-line"
+          />
+        </svg>
+
+        {/* Brand Identity */}
+        <div className="mt-3 flex items-center gap-3">
+          <img
+            src="/medsutra-logo.png"
+            alt="MedSutra Logo"
+            className="w-10 h-10 object-contain rounded-xl bg-white p-1 shadow-md"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+          <div className="text-left">
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">MedSutra</h1>
+            <p className="text-xs text-cyan-200 font-medium">Weaving Safe Clinical Intelligence</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
   // ONBOARDING / WELCOME SCREEN
   // ============================================================================
   if (!patientId) {
     return (
-      <div className="min-h-screen bg-[#F4F3FA] text-slate-900 font-sans flex flex-col justify-between">
+      <div className="min-h-screen bg-[#F0F7FA] text-slate-900 font-sans flex flex-col justify-between">
         <header className="max-w-6xl w-full mx-auto px-6 py-6 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white flex items-center justify-center shadow-lg shadow-violet-200">
-              <Activity className="w-6 h-6" />
-            </div>
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/medsutra-logo.png"
+              alt="MedSutra Logo"
+              className="w-12 h-12 object-contain rounded-2xl bg-white p-1.5 shadow-md border border-teal-100"
+            />
             <div>
-              <span className="text-xl font-extrabold tracking-tight text-slate-900">MedSutra</span>
-              <p className="text-xs text-slate-500 font-medium">Clinical Intelligence & Patient Safety</p>
+              <span className="text-xl font-extrabold tracking-tight text-[#0B3B5B]">MedSutra</span>
+              <p className="text-xs text-[#0E8A9D] font-semibold">Clinical Intelligence & Patient Safety</p>
             </div>
           </div>
         </header>
 
         <main className="max-w-6xl w-full mx-auto px-6 py-6 space-y-10">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white rounded-3xl p-7 border border-violet-100 shadow-sm flex flex-col justify-between">
+            <div className="bg-white rounded-3xl p-7 border border-teal-100/80 shadow-sm flex flex-col justify-between">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 bg-violet-100/80 px-3 py-1 rounded-full">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
                   <Sparkles className="w-3.5 h-3.5" /> Discover
                 </span>
-                <h2 className="text-2xl font-extrabold text-slate-900 mt-4 leading-snug">
+                <h2 className="text-2xl font-extrabold text-[#0B3B5B] mt-4 leading-snug">
                   Clinical knowledge, structured cleanly.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
                   Upload prescriptions and lab reports to build an instant chronological health timeline.
                 </p>
               </div>
-              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 w-20" />
+              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] w-20" />
             </div>
 
-            <div className="bg-white rounded-3xl p-7 border border-violet-100 shadow-sm flex flex-col justify-between">
+            <div className="bg-white rounded-3xl p-7 border border-teal-100/80 shadow-sm flex flex-col justify-between">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-100/80 px-3 py-1 rounded-full">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-800 bg-cyan-50 px-3 py-1 rounded-full">
                   <Mic className="w-3.5 h-3.5" /> Ask
                 </span>
-                <h2 className="text-2xl font-extrabold text-slate-900 mt-4 leading-snug">
+                <h2 className="text-2xl font-extrabold text-[#0B3B5B] mt-4 leading-snug">
                   Speak naturally in your own language.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
                   Talk or type in English, Hindi, Marathi, or regional languages to review past records and daily care.
                 </p>
               </div>
-              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 w-20" />
+              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-[#0E8A9D] to-teal-500 w-20" />
             </div>
 
-            <div className="bg-white rounded-3xl p-7 border border-violet-100 shadow-sm flex flex-col justify-between">
+            <div className="bg-white rounded-3xl p-7 border border-teal-100/80 shadow-sm flex flex-col justify-between">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-100/80 px-3 py-1 rounded-full">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full">
                   <FileCheck2 className="w-3.5 h-3.5" /> Verify
                 </span>
-                <h2 className="text-2xl font-extrabold text-slate-900 mt-4 leading-snug">
+                <h2 className="text-2xl font-extrabold text-[#0B3B5B] mt-4 leading-snug">
                   Doctor-verified safety & conflict guard.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
                   Doctors confirm and edit AI summaries, while conflicts trigger immediate doctor consultation alerts.
                 </p>
               </div>
-              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-purple-600 to-violet-700 w-20" />
+              <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-teal-500 to-[#0B3B5B] w-20" />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-3xl p-7 border border-violet-100 shadow-sm">
-              <div className="flex items-center gap-2.5 font-bold text-slate-900 mb-4">
-                <Users className="w-5 h-5 text-violet-600" />
+            <div className="bg-white rounded-3xl p-7 border border-teal-100/80 shadow-sm">
+              <div className="flex items-center gap-2.5 font-bold text-[#0B3B5B] mb-4">
+                <Users className="w-5 h-5 text-[#0E8A9D]" />
                 <h3>Continue with Existing Patient ({patients.length})</h3>
               </div>
               {patients.length > 0 ? (
@@ -452,18 +514,18 @@ export default function App() {
                     <button
                       key={p.id}
                       onClick={() => selectPatient(p.id)}
-                      className="w-full flex items-center justify-between p-4 rounded-2xl bg-[#F8F7FC] hover:bg-violet-50 border border-violet-100 transition text-left cursor-pointer group"
+                      className="w-full flex items-center justify-between p-4 rounded-2xl bg-[#F4FAFC] hover:bg-teal-50 border border-teal-100 transition text-left cursor-pointer group"
                     >
                       <div>
-                        <p className="font-bold text-slate-900 text-sm">{p.fullName}</p>
+                        <p className="font-bold text-[#0B3B5B] text-sm">{p.fullName}</p>
                         <p className="text-xs text-slate-500">{p.email}</p>
                         {p.knownAllergies?.length > 0 && (
-                          <p className="text-[11px] font-semibold text-violet-700 mt-1">
+                          <p className="text-[11px] font-semibold text-[#0E8A9D] mt-1">
                             Allergies: {p.knownAllergies.join(', ')}
                           </p>
                         )}
                       </div>
-                      <span className="w-9 h-9 rounded-full bg-white border border-violet-100 flex items-center justify-center text-violet-700 group-hover:bg-violet-600 group-hover:text-white transition">
+                      <span className="w-9 h-9 rounded-full bg-white border border-teal-100 flex items-center justify-center text-[#0E8A9D] group-hover:bg-[#0E8A9D] group-hover:text-white transition">
                         <ArrowRight className="w-4 h-4" />
                       </span>
                     </button>
@@ -476,9 +538,9 @@ export default function App() {
               )}
             </div>
 
-            <div className="bg-white rounded-3xl p-7 border border-violet-100 shadow-sm">
-              <div className="flex items-center gap-2.5 font-bold text-slate-900 mb-4">
-                <UserPlus className="w-5 h-5 text-violet-600" />
+            <div className="bg-white rounded-3xl p-7 border border-teal-100/80 shadow-sm">
+              <div className="flex items-center gap-2.5 font-bold text-[#0B3B5B] mb-4">
+                <UserPlus className="w-5 h-5 text-[#0E8A9D]" />
                 <h3>Create New Patient Profile</h3>
               </div>
               {errorMsg && (
@@ -495,7 +557,7 @@ export default function App() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g., Sarah Deshmukh"
-                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F8F7FC] border border-violet-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F4FAFC] border border-teal-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E8A9D]"
                   />
                 </div>
                 <div>
@@ -506,7 +568,7 @@ export default function App() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="sarah@example.com"
-                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F8F7FC] border border-violet-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F4FAFC] border border-teal-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E8A9D]"
                   />
                 </div>
                 <div>
@@ -518,12 +580,12 @@ export default function App() {
                     value={allergiesInput}
                     onChange={(e) => setAllergiesInput(e.target.value)}
                     placeholder="e.g., Penicillin, Ibuprofen"
-                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F8F7FC] border border-violet-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F4FAFC] border border-teal-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E8A9D]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-full bg-gradient-to-r from-violet-600 to-indigo-700 hover:from-violet-700 hover:to-indigo-800 text-white font-bold text-sm shadow-md shadow-violet-200 flex items-center justify-center gap-2 transition cursor-pointer"
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] hover:opacity-95 text-white font-bold text-sm shadow-md shadow-teal-200/60 flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-4 h-4" />
@@ -540,21 +602,23 @@ export default function App() {
   }
 
   // ============================================================================
-  // MAIN WORKSPACE WITH VERTICAL LEFT SIDEBAR
+  // MAIN WORKSPACE WITH VERTICAL LEFT SIDEBAR & LOGO PALETTE
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#F4F3FA] text-slate-900 font-sans flex">
+    <div className="min-h-screen bg-[#F0F7FA] text-slate-900 font-sans flex">
       {/* Vertical Left Sidebar */}
-      <aside className="w-64 bg-white border-r border-violet-100 flex flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
+      <aside className="w-64 bg-white border-r border-teal-100 flex flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
         <div>
-          {/* Brand Logo */}
-          <div className="flex items-center gap-3 px-2 pb-6 border-b border-violet-100">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white flex items-center justify-center shadow-md shadow-violet-200">
-              <Activity className="w-5 h-5" />
-            </div>
+          {/* Official Brand Logo */}
+          <div className="flex items-center gap-3 px-2 pb-6 border-b border-teal-100">
+            <img
+              src="/medsutra-logo.png"
+              alt="MedSutra Logo"
+              className="w-11 h-11 object-contain rounded-2xl bg-[#F4FAFC] p-1 border border-teal-100 shadow-xs"
+            />
             <div>
-              <h1 className="font-extrabold text-base text-slate-900 leading-tight">MedSutra</h1>
-              <p className="text-[11px] text-slate-400 font-medium">Clinical Workspace</p>
+              <h1 className="font-extrabold text-base text-[#0B3B5B] leading-tight">MedSutra</h1>
+              <p className="text-[11px] text-[#0E8A9D] font-semibold">Clinical Workspace</p>
             </div>
           </div>
 
@@ -569,8 +633,8 @@ export default function App() {
                   onClick={() => setActivePage(item.id)}
                   className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition cursor-pointer ${
                     isActive
-                      ? 'bg-gradient-to-r from-violet-600 to-indigo-700 text-white shadow-md shadow-violet-200'
-                      : 'text-slate-600 hover:bg-violet-50 hover:text-violet-700'
+                      ? 'bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] text-white shadow-md shadow-teal-200/60'
+                      : 'text-slate-600 hover:bg-teal-50 hover:text-[#0B3B5B]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -587,9 +651,9 @@ export default function App() {
         </div>
 
         {/* Bottom Patient Card & Switch Button */}
-        <div className="bg-[#F8F7FC] border border-violet-100 rounded-2xl p-4">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-violet-600">Active Patient</p>
-          <p className="text-sm font-extrabold text-slate-900 truncate mt-0.5">
+        <div className="bg-[#F4FAFC] border border-teal-100 rounded-2xl p-4">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0E8A9D]">Active Patient</p>
+          <p className="text-sm font-extrabold text-[#0B3B5B] truncate mt-0.5">
             {summary?.patient?.fullName || 'Loading...'}
           </p>
           {summary?.patient?.knownAllergies?.length > 0 && (
@@ -599,7 +663,7 @@ export default function App() {
           )}
           <button
             onClick={resetSession}
-            className="mt-3 w-full py-2 rounded-xl bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 text-xs font-bold transition cursor-pointer"
+            className="mt-3 w-full py-2 rounded-xl bg-white hover:bg-teal-50 text-[#0B3B5B] border border-teal-200 text-xs font-bold transition cursor-pointer"
           >
             Switch Patient
           </button>
@@ -608,10 +672,10 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Minimal Top Bar (No Doctor/Patient Toggle) */}
-        <header className="bg-white/80 backdrop-blur-md border-b border-violet-100 px-8 py-4 flex items-center justify-between sticky top-0 z-10">
+        {/* Clean Top Header */}
+        <header className="bg-white/85 backdrop-blur-md border-b border-teal-100 px-8 py-4 flex items-center justify-between sticky top-0 z-10">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
+            <h2 className="text-lg font-extrabold text-[#0B3B5B]">
               {SIDEBAR_ITEMS.find((i) => i.id === activePage)?.label}
             </h2>
             <p className="text-xs text-slate-500">
@@ -619,7 +683,7 @@ export default function App() {
             </p>
           </div>
           {loading && (
-            <span className="text-xs font-semibold text-violet-600 bg-violet-50 px-3 py-1 rounded-full">
+            <span className="text-xs font-semibold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
               Syncing Records...
             </span>
           )}
@@ -659,7 +723,7 @@ export default function App() {
                         className="bg-white/10 border border-white/20 rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between gap-4"
                       >
                         <span>
-                          <strong>{a.alertType}:</strong> {a.description}
+                          <strong>{a.alertType}:</strong> {a.message || a.description}
                         </span>
                         <button
                           onClick={() => handleResolveAlert(a.id)}
@@ -680,26 +744,26 @@ export default function App() {
              ==================================================================== */}
           {activePage === 'overview' && (
             <div className="space-y-6">
-              <div className="rounded-3xl bg-gradient-to-br from-violet-600 via-indigo-600 to-purple-700 text-white p-8 shadow-xl shadow-violet-200/70">
+              <div className="rounded-3xl bg-gradient-to-br from-[#07263B] via-[#0B3B5B] to-[#0E8A9D] text-white p-8 shadow-xl shadow-teal-200/50">
                 <div className="flex flex-wrap items-center justify-between gap-6">
                   <div className="max-w-xl">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-white/15 px-3 py-1 rounded-full">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-white/15 px-3 py-1 rounded-full text-cyan-100">
                       <Sparkles className="w-3.5 h-3.5" /> Greetings, {summary?.patient?.fullName}
                     </span>
                     <h2 className="text-3xl font-extrabold mt-3 tracking-tight">How can I assist your health today?</h2>
-                    <p className="text-sm text-violet-100 mt-2">
+                    <p className="text-sm text-cyan-100 mt-2">
                       Speak naturally in any language, scan prescriptions, or view your visual health timeline.
                     </p>
                     <div className="mt-5 flex flex-wrap gap-3">
                       <button
                         onClick={() => setActivePage('assistant')}
-                        className="bg-white text-violet-700 hover:bg-violet-50 font-bold text-xs px-5 py-3 rounded-full shadow-sm flex items-center gap-2 transition cursor-pointer"
+                        className="bg-white text-[#0B3B5B] hover:bg-teal-50 font-bold text-xs px-5 py-3 rounded-full shadow-sm flex items-center gap-2 transition cursor-pointer"
                       >
-                        <Mic className="w-4 h-4" /> Ask Clinical Assistant
+                        <Mic className="w-4 h-4 text-[#0E8A9D]" /> Ask Clinical Assistant
                       </button>
                       <button
                         onClick={() => setActivePage('upload')}
-                        className="bg-violet-500/40 hover:bg-violet-500/60 border border-white/25 text-white font-bold text-xs px-5 py-3 rounded-full flex items-center gap-2 transition cursor-pointer"
+                        className="bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs px-5 py-3 rounded-full flex items-center gap-2 transition cursor-pointer"
                       >
                         <Upload className="w-4 h-4" /> Upload Document
                       </button>
@@ -709,22 +773,22 @@ export default function App() {
                   <div className="grid grid-cols-3 gap-3">
                     <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
                       <p className="text-2xl font-extrabold">{summary?.timeline?.length || 0}</p>
-                      <p className="text-[11px] text-violet-100 mt-0.5">Timeline Events</p>
+                      <p className="text-[11px] text-cyan-100 mt-0.5">Timeline Events</p>
                     </div>
                     <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
                       <p className="text-2xl font-extrabold">{summary?.documents?.length || 0}</p>
-                      <p className="text-[11px] text-violet-100 mt-0.5">Documents</p>
+                      <p className="text-[11px] text-cyan-100 mt-0.5">Documents</p>
                     </div>
                     <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
                       <p className="text-2xl font-extrabold">{activeAlerts.length}</p>
-                      <p className="text-[11px] text-violet-100 mt-0.5">Conflicts</p>
+                      <p className="text-[11px] text-cyan-100 mt-0.5">Conflicts</p>
                     </div>
                   </div>
                 </div>
               </div>
 
               <div>
-                <h3 className="text-sm font-extrabold text-slate-800 mb-3">Healthcare Tools</h3>
+                <h3 className="text-sm font-extrabold text-[#0B3B5B] mb-3">Healthcare Tools</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {[
                     {
@@ -763,18 +827,18 @@ export default function App() {
                       <button
                         key={tool.page}
                         onClick={() => setActivePage(tool.page)}
-                        className="bg-white hover:border-violet-300 border border-violet-100 rounded-3xl p-5 text-left shadow-xs transition flex items-start justify-between gap-3 cursor-pointer group"
+                        className="bg-white hover:border-[#0E8A9D] border border-teal-100 rounded-3xl p-5 text-left shadow-xs transition flex items-start justify-between gap-3 cursor-pointer group"
                       >
                         <div className="flex items-start gap-3.5">
-                          <div className="w-11 h-11 rounded-2xl bg-violet-100/80 text-violet-700 flex items-center justify-center shrink-0 group-hover:bg-violet-600 group-hover:text-white transition">
+                          <div className="w-11 h-11 rounded-2xl bg-teal-50 text-[#0E8A9D] flex items-center justify-center shrink-0 group-hover:bg-gradient-to-br group-hover:from-[#0B3B5B] group-hover:to-[#0E8A9D] group-hover:text-white transition">
                             <Icon className="w-5 h-5" />
                           </div>
                           <div>
-                            <h4 className="font-bold text-sm text-slate-900">{tool.title}</h4>
+                            <h4 className="font-bold text-sm text-[#0B3B5B]">{tool.title}</h4>
                             <p className="text-xs text-slate-500 mt-1 leading-relaxed">{tool.desc}</p>
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-violet-600 shrink-0 mt-1" />
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0E8A9D] shrink-0 mt-1" />
                       </button>
                     );
                   })}
@@ -787,24 +851,24 @@ export default function App() {
               PAGE 2: MULTILINGUAL VOICE & RECORDS AI
              ==================================================================== */}
           {activePage === 'assistant' && (
-            <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-violet-100 shadow-sm p-6 md:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-violet-100">
+            <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-teal-100 shadow-sm p-6 md:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-teal-100">
                 <div>
-                  <span className="text-[11px] font-bold text-violet-700 bg-violet-100 px-3 py-1 rounded-full">
+                  <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
                     Multilingual Natural Speech & Record Q&A
                   </span>
-                  <h2 className="text-xl font-extrabold text-slate-900 mt-2">Ask Anything in Your Own Words</h2>
+                  <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Ask Anything in Your Own Words</h2>
                   <p className="text-xs text-slate-500">
                     Speak naturally or type in any language — MedSutra understands your symptoms and explains past records.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 bg-[#F4F3FA] px-3.5 py-2 rounded-full border border-violet-100">
-                  <Globe className="w-4 h-4 text-violet-600" />
+                <div className="flex items-center gap-2 bg-[#F4FAFC] px-3.5 py-2 rounded-full border border-teal-100">
+                  <Globe className="w-4 h-4 text-[#0E8A9D]" />
                   <select
                     value={selectedLang.code}
                     onChange={(e) => setSelectedLang(LANGUAGES.find((l) => l.code === e.target.value))}
-                    className="text-xs font-bold text-slate-800 bg-transparent focus:outline-none"
+                    className="text-xs font-bold text-[#0B3B5B] bg-transparent focus:outline-none"
                   >
                     {LANGUAGES.map((l) => (
                       <option key={l.code} value={l.code}>
@@ -824,20 +888,20 @@ export default function App() {
                   <button
                     key={sample}
                     onClick={() => setQuestion(sample)}
-                    className="text-xs bg-[#F8F7FC] hover:bg-violet-50 text-violet-700 border border-violet-100 px-3 py-1.5 rounded-full transition cursor-pointer"
+                    className="text-xs bg-[#F4FAFC] hover:bg-teal-50 text-[#0B3B5B] border border-teal-100 px-3 py-1.5 rounded-full transition cursor-pointer"
                   >
                     {sample}
                   </button>
                 ))}
               </div>
 
-              <div className="h-[380px] overflow-y-auto bg-[#F8F7FC] rounded-3xl p-5 space-y-3 border border-violet-100/70">
+              <div className="h-[380px] overflow-y-auto bg-[#F4FAFC] rounded-3xl p-5 space-y-3 border border-teal-100/70">
                 {chatHistory.length === 0 && (
                   <div className="h-full flex flex-col items-center justify-center text-center text-slate-400">
-                    <div className="w-12 h-12 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center mb-3">
+                    <div className="w-12 h-12 rounded-2xl bg-teal-100/70 text-[#0E8A9D] flex items-center justify-center mb-3">
                       <Mic className="w-6 h-6" />
                     </div>
-                    <p className="text-sm font-semibold text-slate-600">Tap the microphone or type below</p>
+                    <p className="text-sm font-semibold text-[#0B3B5B]">Tap the microphone or type below</p>
                     <p className="text-xs max-w-sm mt-1">
                       Speak in Hindi, Marathi, English, or any supported language. MedSutra searches your personal timeline to answer.
                     </p>
@@ -849,16 +913,16 @@ export default function App() {
                     key={idx}
                     className={`max-w-[82%] p-4 rounded-2xl text-xs leading-relaxed whitespace-pre-line ${
                       msg.sender === 'user'
-                        ? 'ml-auto bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-medium'
+                        ? 'ml-auto bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] text-white font-medium'
                         : msg.sender === 'conflict'
                         ? 'bg-red-50 border-2 border-red-300 text-red-900 font-bold'
-                        : 'bg-white border border-violet-100 text-slate-800 shadow-2xs'
+                        : 'bg-white border border-teal-100 text-slate-800 shadow-2xs'
                     }`}
                   >
                     {msg.text}
                   </div>
                 ))}
-                {asking && <p className="text-xs text-violet-600 font-semibold animate-pulse">Understanding your records...</p>}
+                {asking && <p className="text-xs text-[#0E8A9D] font-semibold animate-pulse">Understanding your records...</p>}
               </div>
 
               <form onSubmit={handleAskChat} className="mt-4 flex items-center gap-2.5">
@@ -869,7 +933,7 @@ export default function App() {
                   className={`p-3.5 rounded-full transition cursor-pointer shrink-0 ${
                     isListening
                       ? 'bg-red-600 text-white animate-pulse'
-                      : 'bg-violet-100 hover:bg-violet-200 text-violet-700'
+                      : 'bg-teal-100/80 hover:bg-teal-200 text-[#0B3B5B]'
                   }`}
                 >
                   {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -880,13 +944,13 @@ export default function App() {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder={isListening ? 'Listening... speak now' : `Ask in ${selectedLang.label}...`}
-                  className="flex-1 px-5 py-3.5 rounded-full bg-[#F8F7FC] border border-violet-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                  className="flex-1 px-5 py-3.5 rounded-full bg-[#F4FAFC] border border-teal-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E8A9D]"
                 />
 
                 <button
                   type="submit"
                   disabled={asking || !question.trim()}
-                  className="px-6 py-3.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-700 hover:from-violet-700 hover:to-indigo-800 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-violet-200 cursor-pointer"
+                  className="px-6 py-3.5 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-teal-200/60 cursor-pointer"
                 >
                   <span>Send</span>
                   <Send className="w-4 h-4" />
@@ -900,21 +964,21 @@ export default function App() {
              ==================================================================== */}
           {activePage === 'upload' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white rounded-3xl border border-violet-100 p-7 shadow-sm">
-                <span className="text-[11px] font-bold text-violet-700 bg-violet-100 px-3 py-1 rounded-full">
+              <div className="bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
+                <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
                   Smart Clinical OCR & Extraction
                 </span>
-                <h2 className="text-xl font-extrabold text-slate-900 mt-3">Upload Medical Document</h2>
+                <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-3">Upload Medical Document</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Upload a prescription, pharmacy bill, or lab report (Image or PDF up to 25MB). Gemini extracts medicines, chemical salts, dosages, and vitals automatically.
                 </p>
 
                 <form onSubmit={handleUpload} className="mt-6 space-y-4">
-                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-violet-200 hover:border-violet-400 bg-[#F8F7FC] rounded-3xl p-10 text-center cursor-pointer transition">
-                    <div className="w-14 h-14 rounded-2xl bg-violet-100 text-violet-700 flex items-center justify-center mb-3">
+                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-teal-200 hover:border-[#0E8A9D] bg-[#F4FAFC] rounded-3xl p-10 text-center cursor-pointer transition">
+                    <div className="w-14 h-14 rounded-2xl bg-teal-100/80 text-[#0B3B5B] flex items-center justify-center mb-3">
                       <Upload className="w-7 h-7" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800">
+                    <p className="text-sm font-bold text-[#0B3B5B]">
                       {selectedFile ? selectedFile.name : 'Click to select prescription or lab report'}
                     </p>
                     <p className="text-xs text-slate-400 mt-1">Supports JPG, PNG, WEBP, and PDF (up to 25MB)</p>
@@ -929,7 +993,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={!selectedFile || uploading}
-                    className="w-full py-3.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-700 hover:from-violet-700 hover:to-indigo-800 disabled:opacity-50 text-white font-bold text-sm shadow-md shadow-violet-200 transition cursor-pointer"
+                    className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] hover:opacity-95 disabled:opacity-50 text-white font-bold text-sm shadow-md shadow-teal-200/60 transition cursor-pointer"
                   >
                     {uploading ? 'Extracting Clinical Information...' : 'Extract & Add to Timeline'}
                   </button>
@@ -948,8 +1012,8 @@ export default function App() {
                 )}
               </div>
 
-              <div className="bg-white rounded-3xl border border-violet-100 p-7 shadow-sm">
-                <h3 className="text-lg font-extrabold text-slate-900 mb-4">
+              <div className="bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
+                <h3 className="text-lg font-extrabold text-[#0B3B5B] mb-4">
                   Processed Documents ({summary?.documents?.length || 0})
                 </h3>
                 {summary?.documents?.length > 0 ? (
@@ -957,14 +1021,14 @@ export default function App() {
                     {summary.documents.map((doc) => (
                       <div
                         key={doc.id}
-                        className="p-4 rounded-2xl bg-[#F8F7FC] border border-violet-100 flex items-center justify-between"
+                        className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100 flex items-center justify-between"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center">
+                          <div className="w-10 h-10 rounded-xl bg-teal-100/70 text-[#0B3B5B] flex items-center justify-center">
                             <FileText className="w-5 h-5" />
                           </div>
                           <div>
-                            <p className="text-sm font-bold text-slate-900">{doc.fileName || 'Clinical Record'}</p>
+                            <p className="text-sm font-bold text-[#0B3B5B]">{doc.fileName || 'Clinical Record'}</p>
                             <p className="text-xs text-slate-500">{doc.documentType || 'Extracted via Gemini'}</p>
                           </div>
                         </div>
@@ -987,19 +1051,18 @@ export default function App() {
               PAGE 4: INFOGRAPHIC WINDING S-CURVE HEALTH TIMELINE
              ==================================================================== */}
           {activePage === 'timeline' && (
-            <div className="bg-white rounded-3xl border border-violet-100 p-8 shadow-sm">
-              {/* Infographic Header (Matches Reference Image) */}
+            <div className="bg-white rounded-3xl border border-teal-100 p-8 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-slate-100">
                 <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-2xl border-2 border-slate-300 flex flex-col items-center justify-center text-slate-600">
-                    <Calendar className="w-4 h-4 text-violet-600 mb-0.5" />
+                  <div className="w-14 h-14 rounded-2xl border-2 border-teal-200 bg-[#F4FAFC] flex flex-col items-center justify-center text-[#0B3B5B]">
+                    <Calendar className="w-4 h-4 text-[#0E8A9D] mb-0.5" />
                     <span className="text-base font-extrabold leading-none">
                       {summary?.timeline?.length || 0}
                     </span>
                   </div>
                   <div>
-                    <h2 className="text-2xl font-light tracking-widest uppercase text-slate-800">
-                      TIMELINE <span className="font-extrabold text-violet-700">INFOGRAPHICS</span>
+                    <h2 className="text-2xl font-light tracking-widest uppercase text-slate-700">
+                      TIMELINE <span className="font-extrabold text-[#0B3B5B]">INFOGRAPHICS</span>
                     </h2>
                     <p className="text-xs text-slate-400">
                       Chronological clinical milestones for {summary?.patient?.fullName}
@@ -1017,10 +1080,9 @@ export default function App() {
 
                     return (
                       <div key={ev.id} className="relative grid grid-cols-1 md:grid-cols-11 items-center gap-4 mb-2">
-                        {/* Left Side Content (Shown on Odd Rows) */}
                         <div className={`md:col-span-4 ${isEven ? 'md:text-right order-2 md:order-1' : 'order-2 md:order-1'}`}>
                           {!isEven ? (
-                            <div className="md:text-right p-4 rounded-2xl bg-[#F8F7FC] border border-slate-100 hover:shadow-sm transition">
+                            <div className="md:text-right p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100/80 hover:shadow-sm transition">
                               <span className={`text-xs font-extrabold uppercase tracking-wide ${color.text}`}>
                                 {ev.rawName}
                               </span>
@@ -1040,23 +1102,20 @@ export default function App() {
                             </div>
                           ) : (
                             <div className="hidden md:flex justify-end pr-4">
-                              <div className="w-12 h-12 rounded-full border border-slate-200 flex items-center justify-center text-slate-400">
+                              <div className="w-12 h-12 rounded-full border border-teal-100 bg-[#F4FAFC] flex items-center justify-center text-[#0E8A9D]">
                                 <Icon className="w-5 h-5" />
                               </div>
                             </div>
                           )}
                         </div>
 
-                        {/* Center Winding Arc & Node */}
                         <div className="md:col-span-3 flex flex-col items-center justify-center relative py-4 order-1 md:order-2">
-                          {/* Curved S-Arc Connector */}
                           <div
                             className={`w-28 h-24 rounded-full border-[10px] border-transparent ${color.arc} flex items-center justify-center relative`}
                           >
-                            <span className="text-sm font-extrabold text-slate-500">
+                            <span className="text-sm font-extrabold text-[#0B3B5B]">
                               {ev.eventDate || 'Recent'}
                             </span>
-                            {/* Node Circle */}
                             <div
                               className={`w-8 h-8 rounded-full bg-white border-4 ${color.ring} shadow-md flex items-center justify-center absolute ${
                                 isEven ? '-top-3 -left-1' : '-top-3 -right-1'
@@ -1067,10 +1126,9 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Right Side Content (Shown on Even Rows) */}
                         <div className="md:col-span-4 order-3">
                           {isEven ? (
-                            <div className="p-4 rounded-2xl bg-[#F8F7FC] border border-slate-100 hover:shadow-sm transition">
+                            <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100/80 hover:shadow-sm transition">
                               <span className={`text-xs font-extrabold uppercase tracking-wide ${color.text}`}>
                                 {ev.rawName}
                               </span>
@@ -1090,7 +1148,7 @@ export default function App() {
                             </div>
                           ) : (
                             <div className="hidden md:flex justify-start pl-4">
-                              <div className="w-12 h-12 rounded-full border border-slate-200 flex items-center justify-center text-slate-400">
+                              <div className="w-12 h-12 rounded-full border border-teal-100 bg-[#F4FAFC] flex items-center justify-center text-[#0E8A9D]">
                                 <Icon className="w-5 h-5" />
                               </div>
                             </div>
@@ -1105,7 +1163,7 @@ export default function App() {
                   <p className="text-sm text-slate-500">No timeline entries yet.</p>
                   <button
                     onClick={() => setActivePage('upload')}
-                    className="mt-3 text-xs font-bold text-violet-700 underline cursor-pointer"
+                    className="mt-3 text-xs font-bold text-[#0E8A9D] underline cursor-pointer"
                   >
                     Upload a prescription or lab report to build your timeline →
                   </button>
@@ -1119,26 +1177,26 @@ export default function App() {
              ==================================================================== */}
           {activePage === 'doctor' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 bg-white rounded-3xl border border-violet-100 p-7 shadow-sm flex flex-col justify-between">
+              <div className="lg:col-span-5 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-3 py-1 rounded-full">
+                    <span className="text-[11px] font-bold text-[#0B3B5B] bg-teal-50 px-3 py-1 rounded-full">
                       AI Clinical Brief
                     </span>
                     <button
                       onClick={fetchDoctorSummary}
                       disabled={loadingDocSummary}
-                      className="text-xs font-bold text-violet-700 hover:underline cursor-pointer"
+                      className="text-xs font-bold text-[#0E8A9D] hover:underline cursor-pointer"
                     >
                       {loadingDocSummary ? 'Generating...' : 'Regenerate'}
                     </button>
                   </div>
-                  <h2 className="text-xl font-extrabold text-slate-900 mt-3">Doctor-Ready Summary</h2>
+                  <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-3">Doctor-Ready Summary</h2>
                   <p className="text-xs text-slate-500 mt-1">
                     Structured clinical overview prepared for physician review.
                   </p>
 
-                  <div className="mt-5 bg-[#F8F7FC] border border-violet-100 rounded-2xl p-5 text-xs text-slate-800 leading-relaxed whitespace-pre-line min-h-[280px]">
+                  <div className="mt-5 bg-[#F4FAFC] border border-teal-100 rounded-2xl p-5 text-xs text-slate-800 leading-relaxed whitespace-pre-line min-h-[280px]">
                     {loadingDocSummary
                       ? 'Synthesizing timeline, active salts, and lab findings...'
                       : doctorSummary || 'Click Regenerate to build the doctor-ready clinical brief.'}
@@ -1146,21 +1204,21 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-7 bg-white rounded-3xl border border-violet-100 p-7 shadow-sm">
+              <div className="lg:col-span-7 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
                 <div className="flex items-center justify-between mb-5">
                   <div>
-                    <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-3 py-1 rounded-full">
+                    <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
                       Physician Sign-Off
                     </span>
-                    <h2 className="text-xl font-extrabold text-slate-900 mt-2">Verify, Confirm & Edit Records</h2>
+                    <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Verify, Confirm & Edit Records</h2>
                   </div>
-                  <Stethoscope className="w-6 h-6 text-violet-600" />
+                  <Stethoscope className="w-6 h-6 text-[#0E8A9D]" />
                 </div>
 
                 {summary?.timeline?.length > 0 ? (
                   <div className="space-y-3.5 max-h-[540px] overflow-y-auto pr-1">
                     {summary.timeline.map((ev) => (
-                      <div key={ev.id} className="p-4 rounded-2xl bg-[#F8F7FC] border border-violet-100">
+                      <div key={ev.id} className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100">
                         {editingEventId === ev.id ? (
                           <div className="space-y-3">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1170,7 +1228,7 @@ export default function App() {
                                   type="text"
                                   value={editForm.rawName}
                                   onChange={(e) => setEditForm({ ...editForm, rawName: e.target.value })}
-                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-violet-200 text-xs"
+                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-teal-200 text-xs"
                                 />
                               </div>
                               <div>
@@ -1179,7 +1237,7 @@ export default function App() {
                                   type="text"
                                   value={editForm.normalizedSalt}
                                   onChange={(e) => setEditForm({ ...editForm, normalizedSalt: e.target.value })}
-                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-violet-200 text-xs"
+                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-teal-200 text-xs"
                                 />
                               </div>
                               <div>
@@ -1188,7 +1246,7 @@ export default function App() {
                                   type="text"
                                   value={editForm.valueOrDosage}
                                   onChange={(e) => setEditForm({ ...editForm, valueOrDosage: e.target.value })}
-                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-violet-200 text-xs"
+                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-teal-200 text-xs"
                                 />
                               </div>
                               <div>
@@ -1197,7 +1255,7 @@ export default function App() {
                                   type="text"
                                   value={editForm.category}
                                   onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
-                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-violet-200 text-xs"
+                                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-teal-200 text-xs"
                                 />
                               </div>
                             </div>
@@ -1210,7 +1268,7 @@ export default function App() {
                               </button>
                               <button
                                 onClick={() => saveEditAndConfirm(ev.id)}
-                                className="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 flex items-center gap-1.5 cursor-pointer"
+                                className="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-[#0B3B5B] hover:bg-[#0E8A9D] flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Save className="w-3.5 h-3.5" /> Save & Confirm
                               </button>
@@ -1220,10 +1278,10 @@ export default function App() {
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-extrabold uppercase bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full">
+                                <span className="text-[10px] font-extrabold uppercase bg-teal-100/80 text-[#0B3B5B] px-2 py-0.5 rounded-full">
                                   {ev.category}
                                 </span>
-                                <h4 className="font-bold text-sm text-slate-900">{ev.rawName}</h4>
+                                <h4 className="font-bold text-sm text-[#0B3B5B]">{ev.rawName}</h4>
                               </div>
                               <p className="text-xs text-slate-500 mt-1">
                                 Salt: {ev.normalizedSalt || '—'} • Dosage/Value: {ev.valueOrDosage || '—'}
@@ -1238,7 +1296,7 @@ export default function App() {
                               ) : (
                                 <button
                                   onClick={() => handleVerifyEvent(ev.id)}
-                                  className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 text-white hover:opacity-95 cursor-pointer"
+                                  className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] text-white hover:opacity-95 cursor-pointer"
                                 >
                                   Verify & Confirm
                                 </button>
@@ -1246,7 +1304,7 @@ export default function App() {
 
                               <button
                                 onClick={() => startEditing(ev)}
-                                className="p-2 rounded-full bg-white hover:bg-violet-50 border border-violet-200 text-violet-700 cursor-pointer"
+                                className="p-2 rounded-full bg-white hover:bg-teal-50 border border-teal-200 text-[#0B3B5B] cursor-pointer"
                                 title="Edit extracted record"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
@@ -1268,13 +1326,13 @@ export default function App() {
               PAGE 6: DAILY DIET & VITAMINS
              ==================================================================== */}
           {activePage === 'nutrition' && (
-            <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-violet-100 p-7 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-violet-100">
+            <div className="max-w-4xl mx-auto bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-teal-100">
                 <div>
-                  <span className="text-[11px] font-bold text-violet-700 bg-violet-100 px-3 py-1 rounded-full">
+                  <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
                     Timeline-Driven Nutrition & Recovery
                   </span>
-                  <h2 className="text-xl font-extrabold text-slate-900 mt-2">
+                  <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">
                     Daily Diet, Fatigue Recovery & Vitamin Needs
                   </h2>
                   <p className="text-xs text-slate-500">
@@ -1285,7 +1343,7 @@ export default function App() {
                 <button
                   onClick={fetchWellnessPlan}
                   disabled={loadingWellness}
-                  className="px-5 py-2.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-700 text-white font-bold text-xs shadow-sm cursor-pointer"
+                  className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] text-white font-bold text-xs shadow-sm cursor-pointer"
                 >
                   {loadingWellness ? 'Updating Plan...' : 'Refresh Plan'}
                 </button>
@@ -1302,7 +1360,7 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                <div className="mt-6 bg-[#F8F7FC] border border-violet-100 rounded-3xl p-6 text-xs text-slate-800 leading-relaxed whitespace-pre-line min-h-[260px]">
+                <div className="mt-6 bg-[#F4FAFC] border border-teal-100 rounded-3xl p-6 text-xs text-slate-800 leading-relaxed whitespace-pre-line min-h-[260px]">
                   {loadingWellness
                     ? 'Analyzing your health timeline to recommend daily diet and vitamins...'
                     : wellnessPlan || 'Click Refresh Plan to generate your daily diet and vitamin recommendations.'}
