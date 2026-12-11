@@ -33,34 +33,33 @@ public class MedSutraService {
     private final MedicalEventRepository eventRepository;
     private final SafetyAlertRepository alertRepository;
     private final DocumentExtractionService extractionService;
+    private final SafetyEngine safety;
+    private final SaltNormalizerService normalizer;
 
     private final RestTemplate restTemplate = new RestTemplate();
     private final ObjectMapper objectMapper = new ObjectMapper();
-
-    private static final Map<String, String> COMMON_BRAND_SALTS = Map.ofEntries(
-            Map.entry("dolo", "Paracetamol"),
-            Map.entry("crocin", "Paracetamol"),
-            Map.entry("calpol", "Paracetamol"),
-            Map.entry("augmentin", "Amoxicillin + Clavulanic Acid"),
-            Map.entry("mox", "Amoxicillin"),
-            Map.entry("azithral", "Azithromycin"),
-            Map.entry("combiflam", "Ibuprofen + Paracetamol"),
-            Map.entry("brufen", "Ibuprofen"),
-            Map.entry("pan", "Pantoprazole"),
-            Map.entry("ecosprin", "Aspirin")
-    );
 
     public MedSutraService(
             UserRepository userRepository,
             MedicalDocumentRepository documentRepository,
             MedicalEventRepository eventRepository,
             SafetyAlertRepository alertRepository,
-            DocumentExtractionService extractionService) {
+            DocumentExtractionService extractionService,
+            SafetyEngine safety,
+            SaltNormalizerService normalizer) {
         this.userRepository = userRepository;
         this.documentRepository = documentRepository;
         this.eventRepository = eventRepository;
         this.alertRepository = alertRepository;
         this.extractionService = extractionService;
+        this.safety = safety;
+        this.normalizer = normalizer;
+    }
+
+    private String saltFor(ExtractedDocumentDTO.ExtractedItem i) {
+        String raw = i.getRawName().trim();
+        String known = normalizer.normalizeToSalt(raw);
+        return known.equals(raw) ? i.getNormalizedSalt() : known;
     }
 
     public Map<String, Object> processUploadedDocument(UUID patientId, MultipartFile file) throws IOException {
@@ -70,7 +69,7 @@ public class MedSutraService {
         ExtractedDocumentDTO extracted = extractionService.extractFromDocument(file);
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "Medical_Record";
 
-        // 1. Validate clarity & conflict rules BEFORE adding to patient timeline
+        // 1. Validate clarity & safety rules BEFORE adding to patient timeline
         List<String> rejectionReasons = new ArrayList<>();
         List<MedicalEvent> existingEvents = eventRepository.findByPatientIdOrderByEventDateDesc(patientId);
 
@@ -88,37 +87,35 @@ public class MedSutraService {
                             ? item.getUnclearReason()
                             : "Illegible medicine name or missing dosage";
                     rejectionReasons.add("Unclear entry (" + (rawName.isBlank() ? "Unreadable text" : rawName) + "): " + reason);
-                    continue;
-                }
-
-                // Resolve salt for conflict checks
-                String salt = (item.getNormalizedSalt() != null && !item.getNormalizedSalt().isBlank())
-                        ? item.getNormalizedSalt()
-                        : resolveCommonSalt(rawName);
-
-                // Check 2: Known allergy conflict
-                String allergyConflict = detectAllergyConflict(patient, rawName, salt);
-                if (allergyConflict != null) {
-                    rejectionReasons.add(allergyConflict);
-                }
-
-                // Check 3: Duplicate active salt conflict
-                String duplicateConflict = detectDuplicateSaltConflict(rawName, salt, existingEvents);
-                if (duplicateConflict != null) {
-                    rejectionReasons.add(duplicateConflict);
                 }
             }
+
+            // SafetyEngine checks (allergies, duplicate salts, drug interactions)
+            var incoming = extracted.getItems().stream()
+                    .filter(i -> !i.isUnclear() && i.getRawName() != null && !i.getRawName().isBlank())
+                    .filter(i -> i.getCategory() == null || i.getCategory().equalsIgnoreCase("MEDICATION"))
+                    .map(i -> new SafetyEngine.Med(i.getRawName().trim(), saltFor(i)))
+                    .toList();
+            var active = existingEvents.stream()
+                    .filter(e -> "MEDICATION".equals(e.getCategory()))
+                    .map(e -> new SafetyEngine.Med(e.getRawName(), e.getNormalizedSalt()))
+                    .toList();
+            rejectionReasons.addAll(safety.check(incoming, active, patient.getKnownAllergies()));
         }
 
         // 2. GATEKEEPER: If any ambiguity or conflict occurred, reject timeline addition & raise SafetyAlert
         if (!rejectionReasons.isEmpty()) {
             String combinedDetails = String.join(" | ", rejectionReasons);
+            String fullAlertMsg = "This is not clear, consult your doctor again. (" + combinedDetails + ")";
+            if (fullAlertMsg.length() > 500) {
+                fullAlertMsg = fullAlertMsg.substring(0, 497) + "...";
+            }
 
             SafetyAlert alert = new SafetyAlert();
             alert.setPatient(patient);
             alert.setAlertType("PRESCRIPTION_REJECTED");
             alert.setSeverity("CRITICAL");
-            alert.setMessage("This is not clear, consult your doctor again. (" + combinedDetails + ")");
+            alert.setMessage(fullAlertMsg);
             alert.setResolved(false);
             alert.setCreatedAt(LocalDateTime.now());
             alertRepository.save(alert);
@@ -155,9 +152,7 @@ public class MedSutraService {
         for (ExtractedDocumentDTO.ExtractedItem item : extracted.getItems()) {
             String rawName = item.getRawName().trim();
             String category = item.getCategory() != null ? item.getCategory().toUpperCase() : "MEDICATION";
-            String salt = (item.getNormalizedSalt() != null && !item.getNormalizedSalt().isBlank())
-                    ? item.getNormalizedSalt()
-                    : resolveCommonSalt(rawName);
+            String salt = "MEDICATION".equals(category) ? saltFor(item) : item.getNormalizedSalt();
 
             MedicalEvent event = new MedicalEvent();
             event.setPatient(patient);
@@ -172,7 +167,6 @@ public class MedSutraService {
             newlyCreatedEvents.add(eventRepository.save(event));
         }
 
-        // Save extracted precautions as timeline events so they appear in history & assistant context
         if (extracted.getPrecautions() != null) {
             for (String precaution : extracted.getPrecautions()) {
                 if (precaution == null || precaution.isBlank()) continue;
@@ -197,47 +191,6 @@ public class MedSutraService {
                 "extractedCount", newlyCreatedEvents.size(),
                 "events", newlyCreatedEvents
         );
-    }
-
-    private String resolveCommonSalt(String rawName) {
-        if (rawName == null) return null;
-        String lower = rawName.toLowerCase();
-        for (var entry : COMMON_BRAND_SALTS.entrySet()) {
-            if (lower.contains(entry.getKey())) {
-                return entry.getValue();
-            }
-        }
-        return null;
-    }
-
-    private String detectAllergyConflict(User patient, String rawName, String salt) {
-        if (patient.getKnownAllergies() == null) return null;
-        String medLower = rawName.toLowerCase();
-        String saltLower = salt != null ? salt.toLowerCase() : "";
-
-        for (String allergy : patient.getKnownAllergies()) {
-            if (allergy == null || allergy.isBlank()) continue;
-            String a = allergy.trim().toLowerCase();
-            boolean penicillinCrossMatch = a.contains("penicillin")
-                    && (medLower.contains("amoxicillin") || saltLower.contains("amoxicillin"));
-
-            if (medLower.contains(a) || saltLower.contains(a) || penicillinCrossMatch) {
-                return "Allergy conflict: " + rawName + " conflicts with known allergy (" + allergy + ")";
-            }
-        }
-        return null;
-    }
-
-    private String detectDuplicateSaltConflict(String rawName, String salt, List<MedicalEvent> existingEvents) {
-        if (salt == null || salt.isBlank()) return null;
-        for (MedicalEvent existing : existingEvents) {
-            if (existing.getNormalizedSalt() != null
-                    && existing.getNormalizedSalt().equalsIgnoreCase(salt)
-                    && !existing.getRawName().equalsIgnoreCase(rawName)) {
-                return "Duplicate active salt (" + salt + ") already active via " + existing.getRawName();
-            }
-        }
-        return null;
     }
 
     public String askMedicalAssistant(UUID patientId, String question, String language) {
@@ -278,7 +231,7 @@ public class MedSutraService {
             Map<String, Object> body = Map.of(
                     "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
             );
-            String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiApiKey;
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + geminiApiKey;
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 

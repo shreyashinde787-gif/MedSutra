@@ -20,7 +20,6 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 public class MedSutraController {
 
     private final UserRepository userRepository;
@@ -47,10 +46,6 @@ public class MedSutraController {
         return ResponseEntity.ok(userRepository.findAll());
     }
 
-    @PostMapping("/users")
-    public ResponseEntity<User> createUser(@RequestBody User user) {
-        return ResponseEntity.ok(userRepository.save(user));
-    }
 
     @PostMapping("/patients/{patientId}/documents")
     public ResponseEntity<?> uploadDocument(
