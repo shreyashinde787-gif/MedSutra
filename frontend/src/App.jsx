@@ -20,15 +20,18 @@ import {
   Globe,
   FileText,
   AlertOctagon,
+  AlertTriangle,
   ChevronRight,
-  Pill,
-  FlaskConical,
-  HeartPulse,
   Heart,
-  Calendar
+  Calendar,
+  LogOut,
+  Plus,
+  Trash2,
+  Eye
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
+const BACKEND_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
 
 const LANGUAGES = [
   { label: 'English', code: 'en-IN' },
@@ -49,23 +52,11 @@ const SIDEBAR_ITEMS = [
   { id: 'nutrition', label: 'Daily Diet & Vitamins', icon: Apple }
 ];
 
-// Logo-harmonized clinical teal/cyan/navy/coral infographic palette
-const TIMELINE_PALETTE = [
-  { ring: 'border-[#0E8A9D]', dot: 'bg-[#0E8A9D]', text: 'text-[#0B3B5B]', arc: 'border-t-[#0E8A9D] border-r-[#0E8A9D]' },
-  { ring: 'border-[#14B8A6]', dot: 'bg-[#14B8A6]', text: 'text-[#0F766E]', arc: 'border-b-[#14B8A6] border-l-[#14B8A6]' },
-  { ring: 'border-[#0284C7]', dot: 'bg-[#0284C7]', text: 'text-[#0369A1]', arc: 'border-t-[#0284C7] border-r-[#0284C7]' },
-  { ring: 'border-[#0B3B5B]', dot: 'bg-[#0B3B5B]', text: 'text-[#0B3B5B]', arc: 'border-b-[#0B3B5B] border-l-[#0B3B5B]' },
-  { ring: 'border-[#059669]', dot: 'bg-[#059669]', text: 'text-[#047857]', arc: 'border-t-[#059669] border-r-[#059669]' },
-  { ring: 'border-[#0891B2]', dot: 'bg-[#0891B2]', text: 'text-[#0E7490]', arc: 'border-b-[#0891B2] border-l-[#0891B2]' }
-];
-
-export default function App() {
+export default function App({ onLogout }) {
   const session = getSession();
   const isDoctor = session?.role === 'DOCTOR';
 
-  // 4.5-second pumping heart splash screen before dashboard
   const [showSplash, setShowSplash] = useState(true);
-
   const [activePage, setActivePage] = useState('overview');
 
   // Patient directory & selection
@@ -95,11 +86,25 @@ export default function App() {
   // Upload & Extraction
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [lastUploadSuccess, setLastUploadSuccess] = useState(false);
+  const [lastUploadStatus, setLastUploadStatus] = useState(null); // 'ACCEPTED' | 'NEEDS_REVIEW'
 
-  // Doctor Summary + Edit/Confirm
-  const [doctorSummary, setDoctorSummary] = useState('');
-  const [loadingDocSummary, setLoadingDocSummary] = useState(false);
+  // Screen 1: Doctor Draft Correction (Documents with status === 'NEEDS_REVIEW')
+  const [reviewingDocId, setReviewingDocId] = useState(null);
+  const [draftForm, setDraftForm] = useState({ documentType: 'PRESCRIPTION', items: [] });
+  const [submittingDraft, setSubmittingDraft] = useState(false);
+
+  // Screen 2: Editable Clinical Summary Notes
+  const [summaryNotes, setSummaryNotes] = useState([]);
+  const [editingSummaryId, setEditingSummaryId] = useState(null);
+  const [summaryEditText, setSummaryEditText] = useState('');
+  const [generatingSummaryDraft, setGeneratingSummaryDraft] = useState(false);
+
+  // Screen 3: Saved Voice Notes Verification
+  const [voiceNotes, setVoiceNotes] = useState([]);
+  const [editingVoiceId, setEditingVoiceId] = useState(null);
+  const [voiceEditText, setVoiceEditText] = useState('');
+
+  // Existing Event Edit/Confirm
   const [editingEventId, setEditingEventId] = useState(null);
   const [editForm, setEditForm] = useState({ rawName: '', normalizedSalt: '', valueOrDosage: '', category: '' });
 
@@ -108,12 +113,11 @@ export default function App() {
   const [loadingWellness, setLoadingWellness] = useState(false);
 
   const activeAlerts = summary?.alerts || [];
-  const hasConflict = activeAlerts.length > 0;
+  const hasConflict = activeAlerts.some((a) => a.severity === 'CRITICAL');
+  const reviewDocs = (summary?.documents || []).filter((d) => d.status === 'NEEDS_REVIEW');
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowSplash(false);
-    }, 4500);
+    const timer = setTimeout(() => setShowSplash(false), 4500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -124,13 +128,14 @@ export default function App() {
   useEffect(() => {
     if (patientId) {
       fetchSummary(patientId);
+      fetchClinicalNotes(patientId);
     }
   }, [patientId]);
 
   useEffect(() => {
     if (!patientId) return;
-    if (activePage === 'doctor' && !doctorSummary) {
-      fetchDoctorSummary();
+    if (activePage === 'doctor') {
+      fetchClinicalNotes(patientId);
     }
     if (activePage === 'nutrition' && !wellnessPlan) {
       fetchWellnessPlan();
@@ -140,11 +145,21 @@ export default function App() {
   const parseError = async (res, fallback) => {
     try {
       const data = await res.json();
-      return data.error || fallback;
+      return data.error || data.message || fallback;
     } catch {
       return fallback;
     }
   };
+const handleSignOut = () => {
+  localStorage.removeItem('medsutra_patient_id');
+  localStorage.removeItem('medsutra_token');
+  localStorage.removeItem('medsutra_session');
+  if (typeof onLogout === 'function') {
+    onLogout();
+  } else {
+    window.location.reload();
+  }
+};
 
   const fetchPatients = async () => {
     try {
@@ -152,7 +167,6 @@ export default function App() {
       if (res.ok) {
         const list = await res.json();
         setPatients(list);
-        // Automatically select the logged-in patient if no patientId is set yet
         if (!patientId && !isDoctor && list.length > 0) {
           const matched = list.find((u) => u.email === session?.email) || list[0];
           if (matched?.id) {
@@ -179,15 +193,31 @@ export default function App() {
     }
   };
 
+  const fetchClinicalNotes = async (id) => {
+    try {
+      const [voiceRes, sumRes] = await Promise.all([
+        apiFetch(`${API_BASE}/patients/${id}/notes/VOICE`),
+        apiFetch(`${API_BASE}/patients/${id}/notes/SUMMARY`)
+      ]);
+      if (voiceRes.ok) setVoiceNotes(await voiceRes.json());
+      if (sumRes.ok) setSummaryNotes(await sumRes.json());
+    } catch {
+      // Notes endpoint optional if empty
+    }
+  };
+
   const selectPatient = (id) => {
     localStorage.setItem('medsutra_patient_id', id);
     setPatientId(id);
     setChatHistory([]);
-    setDoctorSummary('');
     setWellnessPlan('');
+    setReviewingDocId(null);
     setActivePage('overview');
   };
 
+  // ============================================================================
+  // VOICE INPUT: AUTO-SEND & EXPLICIT ERROR REPORTING
+  // ============================================================================
   const toggleVoiceInput = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
@@ -208,60 +238,51 @@ export default function App() {
 
     recognition.onstart = () => setIsListening(true);
     recognition.onend = () => setIsListening(false);
-    recognition.onerror = () => setIsListening(false);
-    recognition.onresult = (event) => {
-      const spokenText = event.results[0][0].transcript;
-      setQuestion((prev) => (prev ? `${prev} ${spokenText}` : spokenText));
+    recognition.onerror = (e) => {
+      setIsListening(false);
+      setErrorMsg(`Voice error: ${e.error}`);
     };
+    recognition.onresult = (e) => sendNote(e.results[0][0].transcript);
 
     recognitionRef.current = recognition;
     recognition.start();
   };
 
-  const handleAskChat = async (e) => {
-    e.preventDefault();
-    if (!question.trim() || !patientId) return;
-
-    const currentQ = question;
+  const sendNote = async (text) => {
+    if (!text.trim() || !patientId) return;
     setQuestion('');
-    setChatHistory((prev) => [...prev, { sender: 'user', text: currentQ }]);
-
-    if (hasConflict) {
-      setChatHistory((prev) => [
-        ...prev,
-        {
-          sender: 'conflict',
-          text: 'Conflict detected in your medical records. MedSutra provides no AI medical commentary during an active conflict — please consult your doctor immediately.'
-        }
-      ]);
-      return;
-    }
-
     setAsking(true);
+    setChatHistory((h) => [...h, { sender: 'user', text }]);
     try {
-      const res = await apiFetch(`${API_BASE}/patients/${patientId}/chat`, {
+      const res = await apiFetch(`${API_BASE}/patients/${patientId}/voice-notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: currentQ, language: selectedLang.label })
+        body: JSON.stringify({ question: text, language: selectedLang.label })
       });
-      const data = await res.json();
-      if (data.conflictDetected) {
-        setChatHistory((prev) => [...prev, { sender: 'conflict', text: data.answer }]);
-      } else {
-        setChatHistory((prev) => [...prev, { sender: 'ai', text: data.answer }]);
-      }
+      if (!res.ok) throw new Error(await parseError(res, 'Could not save note'));
+      const n = await res.json();
+      setChatHistory((h) => [...h, { sender: 'ai', text: `${n.answer}\n\nStatus: not yet verified by doctor` }]);
+      await fetchClinicalNotes(patientId);
     } catch (err) {
-      setChatHistory((prev) => [...prev, { sender: 'ai', text: `Error: ${err.message}` }]);
+      setErrorMsg(err.message);
     } finally {
       setAsking(false);
     }
   };
 
+  const handleAskChat = async (e) => {
+    e.preventDefault();
+    await sendNote(question);
+  };
+
+  // ============================================================================
+  // UPLOAD & DUAL-READ EXTRACTION
+  // ============================================================================
   const handleUpload = async (e) => {
     e.preventDefault();
     if (!selectedFile || !patientId) return;
     setUploading(true);
-    setLastUploadSuccess(false);
+    setLastUploadStatus(null);
     setErrorMsg('');
 
     const formData = new FormData();
@@ -277,16 +298,10 @@ export default function App() {
       const result = await res.json();
       setSelectedFile(null);
       e.target.reset();
-
-      if (!result.accepted) {
-        await fetchSummary(patientId);
-        throw new Error(`${result.message}: ${result.reasons.join('; ')}`);
-      }
-
-      setLastUploadSuccess(true);
-      setDoctorSummary('');
       setWellnessPlan('');
       await fetchSummary(patientId);
+
+      setLastUploadStatus(result.accepted ? 'ACCEPTED' : 'NEEDS_REVIEW');
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -294,17 +309,126 @@ export default function App() {
     }
   };
 
-  const fetchDoctorSummary = async () => {
-    if (!patientId) return;
-    setLoadingDocSummary(true);
+  // ============================================================================
+  // SCREEN 1 HANDLERS: DOCTOR DRAFT CORRECTION & CONFIRMATION
+  // ============================================================================
+  const openDraftReview = (doc) => {
+    setReviewingDocId(doc.id);
     try {
-      const res = await apiFetch(`${API_BASE}/patients/${patientId}/doctor-summary`);
-      const data = await res.json();
-      setDoctorSummary(data.summary || 'No summary generated yet.');
+      const parsed = doc.draftJson ? JSON.parse(doc.draftJson) : {};
+      setDraftForm({
+        documentType: parsed.documentType || doc.documentType || 'PRESCRIPTION',
+        items: Array.isArray(parsed.items) && parsed.items.length > 0
+          ? parsed.items.map((it) => ({
+              category: it.category || 'MEDICATION',
+              rawName: it.rawName || '',
+              normalizedSalt: it.normalizedSalt || '',
+              valueOrDosage: it.valueOrDosage || '',
+              isUnclear: Boolean(it.isUnclear),
+              unclearReason: it.unclearReason || ''
+            }))
+          : [{ category: 'MEDICATION', rawName: '', normalizedSalt: '', valueOrDosage: '', isUnclear: false, unclearReason: '' }]
+      });
     } catch {
-      setDoctorSummary('Unable to generate doctor summary right now.');
+      setDraftForm({
+        documentType: doc.documentType || 'PRESCRIPTION',
+        items: [{ category: 'MEDICATION', rawName: '', normalizedSalt: '', valueOrDosage: '', isUnclear: false, unclearReason: '' }]
+      });
+    }
+  };
+
+  const updateDraftItem = (idx, field, value) => {
+    setDraftForm((prev) => {
+      const next = [...prev.items];
+      next[idx] = { ...next[idx], [field]: value };
+      return { ...prev, items: next };
+    });
+  };
+
+  const addDraftItem = () => {
+    setDraftForm((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        { category: 'MEDICATION', rawName: '', normalizedSalt: '', valueOrDosage: '', isUnclear: false, unclearReason: '' }
+      ]
+    }));
+  };
+
+  const removeDraftItem = (idx) => {
+    setDraftForm((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== idx)
+    }));
+  };
+
+  const handleConfirmDraft = async (docId) => {
+    setSubmittingDraft(true);
+    setErrorMsg('');
+    try {
+      const payload = {
+        documentType: draftForm.documentType,
+        items: draftForm.items.map((it) => ({
+          ...it,
+          isUnclear: false,
+          unclearReason: null
+        }))
+      };
+      const res = await apiFetch(`${API_BASE}/documents/${docId}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(await parseError(res, 'Could not confirm draft'));
+      setReviewingDocId(null);
+      await fetchSummary(patientId);
+    } catch (err) {
+      setErrorMsg(err.message);
     } finally {
-      setLoadingDocSummary(false);
+      setSubmittingDraft(false);
+    }
+  };
+
+  // ============================================================================
+  // SCREEN 2 & 3 HANDLERS: SUMMARY DRAFT & VOICE NOTE VERIFICATION
+  // ============================================================================
+  const handleGenerateSummaryDraft = async () => {
+    if (!patientId) return;
+    setGeneratingSummaryDraft(true);
+    setErrorMsg('');
+    try {
+      const res = await apiFetch(`${API_BASE}/patients/${patientId}/summary-draft`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error(await parseError(res, 'Could not generate summary draft'));
+      const created = await res.json();
+      await fetchClinicalNotes(patientId);
+      if (isDoctor && created?.id) {
+        setEditingSummaryId(created.id);
+        setSummaryEditText(created.text || '');
+      }
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setGeneratingSummaryDraft(false);
+    }
+  };
+
+  const handleSaveAndVerifyNote = async (noteId, updatedText) => {
+    setErrorMsg('');
+    try {
+      const body = updatedText !== undefined ? { text: updatedText } : {};
+      const res = await apiFetch(`${API_BASE}/notes/${noteId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error(await parseError(res, 'Could not verify note'));
+      setEditingSummaryId(null);
+      setEditingVoiceId(null);
+      await fetchClinicalNotes(patientId);
+    } catch (err) {
+      setErrorMsg(err.message);
     }
   };
 
@@ -381,15 +505,8 @@ export default function App() {
     fetchPatients();
   };
 
-  const getCategoryIcon = (category) => {
-    const upper = (category || '').toUpperCase();
-    if (upper.includes('LAB')) return FlaskConical;
-    if (upper.includes('DIAG') || upper.includes('VITAL')) return HeartPulse;
-    return Pill;
-  };
-
   // ============================================================================
-  // 4.5-SECOND PUMPING HEART SPLASH SCREEN (STRICTLY UNDER 5 SECONDS)
+  // 4.5-SECOND PUMPING HEART SPLASH SCREEN
   // ============================================================================
   if (showSplash) {
     return (
@@ -397,7 +514,6 @@ export default function App() {
         <div className="relative flex items-center justify-center">
           <div className="absolute w-44 h-44 rounded-full bg-teal-400/15 animate-ping" />
           <div className="absolute w-36 h-36 rounded-full border border-cyan-300/30" />
-
           <div className="relative w-28 h-28 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
             <Heart className="w-16 h-16 text-rose-400 fill-rose-500 animate-heart-pump drop-shadow-[0_0_18px_rgba(244,63,94,0.65)]" />
           </div>
@@ -451,6 +567,13 @@ export default function App() {
               <p className="text-xs text-[#0E8A9D] font-semibold">Clinical Intelligence & Patient Safety</p>
             </div>
           </div>
+
+          <button
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-teal-100 text-xs font-bold shadow-2xs transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign out
+          </button>
         </header>
 
         <main className="max-w-5xl w-full mx-auto px-6 py-6 space-y-8">
@@ -464,7 +587,7 @@ export default function App() {
                   Clinical knowledge, structured cleanly.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
-                  Upload prescriptions and lab reports to build an instant chronological health timeline.
+                  Upload prescriptions and lab reports to build a document-grouped health timeline.
                 </p>
               </div>
               <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] w-20" />
@@ -479,7 +602,7 @@ export default function App() {
                   Speak naturally in your own language.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
-                  Talk or type in English, Hindi, Marathi, or regional languages to review past records and daily care.
+                  Voice notes are saved automatically to your clinical record for doctor review.
                 </p>
               </div>
               <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-[#0E8A9D] to-teal-500 w-20" />
@@ -494,7 +617,7 @@ export default function App() {
                   Doctor-verified safety & conflict guard.
                 </h2>
                 <p className="text-sm text-slate-500 mt-2 leading-relaxed">
-                  Doctors confirm and edit AI summaries, while conflicts trigger immediate doctor consultation alerts.
+                  Doctors inspect unclear drafts side-by-side with the original scan before confirming.
                 </p>
               </div>
               <div className="mt-6 h-2 rounded-full bg-gradient-to-r from-teal-500 to-[#0B3B5B] w-20" />
@@ -550,7 +673,7 @@ export default function App() {
   }
 
   // ============================================================================
-  // MAIN WORKSPACE WITH VERTICAL LEFT SIDEBAR & LOGO PALETTE
+  // MAIN WORKSPACE WITH VERTICAL LEFT SIDEBAR
   // ============================================================================
   return (
     <div className="min-h-screen bg-[#F0F7FA] text-slate-900 font-sans flex">
@@ -587,8 +710,13 @@ export default function App() {
                     <Icon className="w-4 h-4 shrink-0" />
                     <span>{item.label}</span>
                   </span>
-                  {item.id === 'overview' && hasConflict && (
-                    <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                  {item.id === 'overview' && activeAlerts.length > 0 && (
+                    <span className={`w-2 h-2 rounded-full ${hasConflict ? 'bg-red-500 animate-ping' : 'bg-amber-400'}`} />
+                  )}
+                  {item.id === 'doctor' && reviewDocs.length > 0 && (
+                    <span className="text-[10px] font-extrabold bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded-full">
+                      {reviewDocs.length}
+                    </span>
                   )}
                 </button>
               );
@@ -596,25 +724,35 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Bottom Patient Card & Role-Gated Switch Button */}
-        <div className="bg-[#F4FAFC] border border-teal-100 rounded-2xl p-4">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0E8A9D]">Active Patient</p>
-          <p className="text-sm font-extrabold text-[#0B3B5B] truncate mt-0.5">
-            {summary?.patient?.fullName || 'Loading...'}
-          </p>
-          {summary?.patient?.knownAllergies?.length > 0 && (
-            <p className="text-[11px] text-rose-600 font-semibold truncate mt-1">
-              Allergies: {summary.patient.knownAllergies.join(', ')}
+        {/* Bottom Patient Card, Role-Gated Switch Button & Sign Out */}
+        <div className="bg-[#F4FAFC] border border-teal-100 rounded-2xl p-4 space-y-2">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0E8A9D]">Active Patient</p>
+            <p className="text-sm font-extrabold text-[#0B3B5B] truncate mt-0.5">
+              {summary?.patient?.fullName || 'Loading...'}
             </p>
-          )}
+            {summary?.patient?.knownAllergies?.length > 0 && (
+              <p className="text-[11px] text-rose-600 font-semibold truncate mt-1">
+                Allergies: {summary.patient.knownAllergies.join(', ')}
+              </p>
+            )}
+          </div>
+
           {isDoctor && (
             <button
               onClick={resetSession}
-              className="mt-3 w-full py-2 rounded-xl bg-white hover:bg-teal-50 text-[#0B3B5B] border border-teal-200 text-xs font-bold transition cursor-pointer"
+              className="w-full py-2 rounded-xl bg-white hover:bg-teal-50 text-[#0B3B5B] border border-teal-200 text-xs font-bold transition cursor-pointer"
             >
               Switch Patient
             </button>
           )}
+
+          <button
+            onClick={handleSignOut}
+            className="w-full py-2 rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign out
+          </button>
         </div>
       </aside>
 
@@ -629,11 +767,16 @@ export default function App() {
               Your medical resources, timeline & safety guard in one location
             </p>
           </div>
-          {loading && (
-            <span className="text-xs font-semibold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
-              Syncing Records...
+          <div className="flex items-center gap-3">
+            {loading && (
+              <span className="text-xs font-semibold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
+                Syncing Records...
+              </span>
+            )}
+            <span className="text-[11px] font-bold text-[#0B3B5B] bg-[#F4FAFC] border border-teal-100 px-3 py-1 rounded-full">
+              {isDoctor ? 'Doctor Mode' : 'Patient Mode'}
             </span>
-          )}
+          </div>
         </header>
 
         <main className="p-8 max-w-6xl w-full mx-auto flex-1">
@@ -646,39 +789,67 @@ export default function App() {
             </div>
           )}
 
-          {/* CRITICAL CONFLICT BANNER */}
-          {hasConflict && (
-            <div className="mb-6 rounded-3xl bg-gradient-to-r from-red-600 to-rose-700 text-white p-6 shadow-lg shadow-red-200">
+          {/* ALERT BANNER: SHOWS FOR BOTH CRITICAL CONFLICTS AND REVIEW REQUESTS */}
+          {activeAlerts.length > 0 && (
+            <div
+              className={`mb-6 rounded-3xl p-6 shadow-lg ${
+                hasConflict
+                  ? 'bg-gradient-to-r from-red-600 to-rose-700 text-white shadow-red-200'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-amber-200'
+              }`}
+            >
               <div className="flex items-start gap-3.5">
                 <div className="p-3 rounded-2xl bg-white/15 shrink-0">
-                  <AlertOctagon className="w-7 h-7 text-white" />
+                  {hasConflict ? (
+                    <AlertOctagon className="w-7 h-7 text-white" />
+                  ) : (
+                    <AlertTriangle className="w-7 h-7 text-white" />
+                  )}
                 </div>
                 <div className="flex-1">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
-                    Critical Medical Conflict Detected
+                    {hasConflict ? 'Critical Medical Conflict Detected' : 'Doctor Review Needed'}
                   </span>
                   <h3 className="text-lg font-extrabold mt-1.5">
-                    AI Commentary Disabled — Please Consult Your Doctor Immediately
+                    {hasConflict
+                      ? 'AI Commentary Disabled — Please Consult Your Doctor Immediately'
+                      : 'Unverified Draft Held Out of Timeline Until Doctor Confirms'}
                   </h3>
-                  <p className="text-xs text-red-100 mt-1 leading-relaxed">
-                    MedSutra detected a medication or allergy conflict in your records. Automated AI commentary is paused. Please consult your doctor immediately.
+                  <p className="text-xs text-white/90 mt-1 leading-relaxed">
+                    {hasConflict
+                      ? 'MedSutra detected a medication or allergy conflict in your records. Automated AI commentary is paused.'
+                      : 'Some handwriting or dosage values were unclear or differed between readings. AI chat remains active using verified records only.'}
                   </p>
                   <div className="mt-3 space-y-2">
                     {activeAlerts.map((a) => (
                       <div
                         key={a.id}
-                        className="bg-white/10 border border-white/20 rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between gap-4"
+                        className="bg-white/10 border border-white/20 rounded-2xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-4"
                       >
                         <span>
-                          <strong>{a.alertType}:</strong> {a.message || a.description}
+                          <strong>[{a.severity || 'REVIEW'}] {a.alertType}:</strong> {a.message || a.description}
                         </span>
                         {isDoctor && (
-                          <button
-                            onClick={() => handleResolveAlert(a.id)}
-                            className="bg-white text-red-700 font-bold px-3 py-1 rounded-full text-[11px] shrink-0 hover:bg-red-50 cursor-pointer"
-                          >
-                            Doctor Cleared Conflict
-                          </button>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {a.documentId && (
+                              <button
+                                onClick={() => {
+                                  const targetDoc = (summary?.documents || []).find((d) => d.id === a.documentId);
+                                  setActivePage('doctor');
+                                  if (targetDoc) openDraftReview(targetDoc);
+                                }}
+                                className="bg-white text-[#0B3B5B] font-bold px-3 py-1 rounded-full text-[11px] hover:bg-teal-50 cursor-pointer"
+                              >
+                                Review Draft
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleResolveAlert(a.id)}
+                              className="bg-white/20 hover:bg-white/30 text-white font-bold px-3 py-1 rounded-full text-[11px] cursor-pointer"
+                            >
+                              Dismiss Alert
+                            </button>
+                          </div>
                         )}
                       </div>
                     ))}
@@ -701,7 +872,7 @@ export default function App() {
                     </span>
                     <h2 className="text-3xl font-extrabold mt-3 tracking-tight">How can I assist your health today?</h2>
                     <p className="text-sm text-cyan-100 mt-2">
-                      Speak naturally in any language, scan prescriptions, or view your visual health timeline.
+                      Speak naturally in any language, scan prescriptions, or view your document-grouped timeline.
                     </p>
                     <div className="mt-5 flex flex-wrap gap-3">
                       <button
@@ -721,16 +892,16 @@ export default function App() {
 
                   <div className="grid grid-cols-3 gap-3">
                     <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
-                      <p className="text-2xl font-extrabold">{summary?.timeline?.length || 0}</p>
-                      <p className="text-[11px] text-cyan-100 mt-0.5">Timeline Events</p>
-                    </div>
-                    <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
                       <p className="text-2xl font-extrabold">{summary?.documents?.length || 0}</p>
                       <p className="text-[11px] text-cyan-100 mt-0.5">Documents</p>
                     </div>
                     <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
+                      <p className="text-2xl font-extrabold">{reviewDocs.length}</p>
+                      <p className="text-[11px] text-cyan-100 mt-0.5">Needs Review</p>
+                    </div>
+                    <div className="bg-white/15 backdrop-blur-xs rounded-2xl p-4 text-center min-w-[96px]">
                       <p className="text-2xl font-extrabold">{activeAlerts.length}</p>
-                      <p className="text-[11px] text-cyan-100 mt-0.5">Conflicts</p>
+                      <p className="text-[11px] text-cyan-100 mt-0.5">Active Alerts</p>
                     </div>
                   </div>
                 </div>
@@ -743,25 +914,25 @@ export default function App() {
                     {
                       page: 'assistant',
                       title: 'Multilingual Voice & Chat',
-                      desc: 'Speak naturally in any language & ask about past records.',
+                      desc: 'Speak naturally; voice notes save automatically for doctor sign-off.',
                       icon: Mic
                     },
                     {
                       page: 'upload',
                       title: 'Document AI Extraction',
-                      desc: 'Upload prescriptions & lab reports to extract salts & dosages.',
+                      desc: 'Dual-read prescription OCR that holds unclear handwriting for review.',
                       icon: Upload
                     },
                     {
                       page: 'timeline',
-                      title: 'Visual Health Timeline',
-                      desc: 'Infographic view of medications, vitals, and diagnoses.',
+                      title: 'Document Health Timeline',
+                      desc: 'One clean card per document showing verification status and items.',
                       icon: Clock
                     },
                     {
                       page: 'doctor',
                       title: 'Doctor Summary & Verify',
-                      desc: 'AI doctor-ready brief with doctor confirm & edit tools.',
+                      desc: 'Inspect drafts against scans, edit summaries, and verify voice notes.',
                       icon: FileCheck2
                     },
                     {
@@ -804,11 +975,11 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-teal-100">
                 <div>
                   <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
-                    Multilingual Natural Speech & Record Q&A
+                    Multilingual Natural Speech & Saved Voice Notes
                   </span>
                   <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Ask Anything in Your Own Words</h2>
                   <p className="text-xs text-slate-500">
-                    Speak naturally or type in any language — MedSutra understands your symptoms and explains past records.
+                    Speak naturally or type below — every note is saved to your chart for doctor verification.
                   </p>
                 </div>
 
@@ -850,9 +1021,9 @@ export default function App() {
                     <div className="w-12 h-12 rounded-2xl bg-teal-100/70 text-[#0E8A9D] flex items-center justify-center mb-3">
                       <Mic className="w-6 h-6" />
                     </div>
-                    <p className="text-sm font-semibold text-[#0B3B5B]">Tap the microphone or type below</p>
+                    <p className="text-sm font-semibold text-[#0B3B5B]">Tap the microphone to speak & auto-send</p>
                     <p className="text-xs max-w-sm mt-1">
-                      Speak in Hindi, Marathi, English, or any supported language. MedSutra searches your personal timeline to answer.
+                      Speak in Hindi, Marathi, English, or any supported language. Your note is saved and answered immediately.
                     </p>
                   </div>
                 )}
@@ -871,7 +1042,7 @@ export default function App() {
                     {msg.text}
                   </div>
                 ))}
-                {asking && <p className="text-xs text-[#0E8A9D] font-semibold animate-pulse">Understanding your records...</p>}
+                {asking && <p className="text-xs text-[#0E8A9D] font-semibold animate-pulse">Saving & analyzing note...</p>}
               </div>
 
               <form onSubmit={handleAskChat} className="mt-4 flex items-center gap-2.5">
@@ -915,11 +1086,11 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
                 <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
-                  Smart Clinical OCR & Extraction
+                  Dual-Read Clinical OCR & Safety Gate
                 </span>
                 <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-3">Upload Medical Document</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Upload a prescription, pharmacy bill, or lab report (Image or PDF up to 25MB). Gemini extracts medicines, chemical salts, dosages, and vitals automatically.
+                  Every document is read twice independently and stored on disk so a doctor can inspect the original scan if handwriting is unclear.
                 </p>
 
                 <form onSubmit={handleUpload} className="mt-6 space-y-4">
@@ -944,48 +1115,76 @@ export default function App() {
                     disabled={!selectedFile || uploading}
                     className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#0B3B5B] to-[#0E8A9D] hover:opacity-95 disabled:opacity-50 text-white font-bold text-sm shadow-md shadow-teal-200/60 transition cursor-pointer"
                   >
-                    {uploading ? 'Extracting Clinical Information...' : 'Extract & Add to Timeline'}
+                    {uploading ? 'Running Dual-Pass Clinical Read...' : 'Extract & Check Safety'}
                   </button>
                 </form>
 
-                {lastUploadSuccess && (
+                {lastUploadStatus === 'ACCEPTED' && (
                   <div className="mt-4 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between">
-                    <span>Document extracted and added to your timeline!</span>
+                    <span>Both readings matched! Added to timeline (marked &ldquo;Not verified&rdquo; until doctor sign-off).</span>
                     <button
                       onClick={() => setActivePage('timeline')}
-                      className="underline font-bold cursor-pointer"
+                      className="underline font-bold cursor-pointer shrink-0 ml-2"
                     >
                       View Timeline →
                     </button>
+                  </div>
+                )}
+
+                {lastUploadStatus === 'NEEDS_REVIEW' && (
+                  <div className="mt-4 bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between">
+                    <span>Held in draft for doctor review (unclear handwriting or safety flag). No timeline items added yet.</span>
+                    {isDoctor && (
+                      <button
+                        onClick={() => setActivePage('doctor')}
+                        className="underline font-bold cursor-pointer shrink-0 ml-2"
+                      >
+                        Review Draft →
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
               <div className="bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
                 <h3 className="text-lg font-extrabold text-[#0B3B5B] mb-4">
-                  Processed Documents ({summary?.documents?.length || 0})
+                  Uploaded Documents ({summary?.documents?.length || 0})
                 </h3>
                 {summary?.documents?.length > 0 ? (
                   <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                    {summary.documents.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100 flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-teal-100/70 text-[#0B3B5B] flex items-center justify-center">
-                            <FileText className="w-5 h-5" />
+                    {summary.documents.map((doc) => {
+                      const isReview = doc.status === 'NEEDS_REVIEW';
+                      const isVerified = doc.status === 'VERIFIED';
+                      return (
+                        <div
+                          key={doc.id}
+                          className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-teal-100/70 text-[#0B3B5B] flex items-center justify-center shrink-0">
+                              <FileText className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#0B3B5B] truncate">{doc.fileName || 'Clinical Record'}</p>
+                              <p className="text-xs text-slate-500">
+                                {doc.uploadedAt?.slice(0, 10)} · {doc.documentType || 'RECORD'}
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-sm font-bold text-[#0B3B5B]">{doc.fileName || 'Clinical Record'}</p>
-                            <p className="text-xs text-slate-500">{doc.documentType || 'Extracted via Gemini'}</p>
-                          </div>
+                          <span
+                            className={`text-[11px] font-bold px-3 py-1 rounded-full shrink-0 ${
+                              isReview
+                                ? 'bg-amber-100 text-amber-800'
+                                : isVerified
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isReview ? 'Needs Review' : isVerified ? 'Verified' : 'Not verified'}
+                          </span>
                         </div>
-                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">
-                          Extracted
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-xs text-slate-400 py-16 text-center">
@@ -997,119 +1196,87 @@ export default function App() {
           )}
 
           {/* ====================================================================
-              PAGE 4: INFOGRAPHIC WINDING S-CURVE HEALTH TIMELINE
+              PAGE 4: HEALTH TIMELINE (ONE CARD PER DOCUMENT)
              ==================================================================== */}
           {activePage === 'timeline' && (
             <div className="bg-white rounded-3xl border border-teal-100 p-8 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-100">
                 <div className="flex items-center gap-4">
                   <div className="w-14 h-14 rounded-2xl border-2 border-teal-200 bg-[#F4FAFC] flex flex-col items-center justify-center text-[#0B3B5B]">
                     <Calendar className="w-4 h-4 text-[#0E8A9D] mb-0.5" />
                     <span className="text-base font-extrabold leading-none">
-                      {summary?.timeline?.length || 0}
+                      {summary?.documents?.length || 0}
                     </span>
                   </div>
                   <div>
                     <h2 className="text-2xl font-light tracking-widest uppercase text-slate-700">
-                      TIMELINE <span className="font-extrabold text-[#0B3B5B]">INFOGRAPHICS</span>
+                      DOCUMENT <span className="font-extrabold text-[#0B3B5B]">TIMELINE</span>
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Chronological clinical milestones for {summary?.patient?.fullName}
+                      One expandable card per clinical document for {summary?.patient?.fullName}
                     </p>
                   </div>
                 </div>
               </div>
 
-              {summary?.timeline?.length > 0 ? (
-                <div className="max-w-4xl mx-auto py-10">
-                  {summary.timeline.map((ev, idx) => {
-                    const color = TIMELINE_PALETTE[idx % TIMELINE_PALETTE.length];
-                    const isEven = idx % 2 === 0;
-                    const Icon = getCategoryIcon(ev.category);
-
+              {summary?.documents?.length > 0 ? (
+                <div className="py-6 space-y-3">
+                  {summary.documents.map((d) => {
+                    const items = (summary.timeline || []).filter((e) => e.document?.id === d.id);
+                    const verified =
+                      d.status === 'VERIFIED' || (items.length > 0 && items.every((e) => e.verifiedByDoctor));
                     return (
-                      <div key={ev.id} className="relative grid grid-cols-1 md:grid-cols-11 items-center gap-4 mb-2">
-                        <div className={`md:col-span-4 ${isEven ? 'md:text-right order-2 md:order-1' : 'order-2 md:order-1'}`}>
-                          {!isEven ? (
-                            <div className="md:text-right p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100/80 hover:shadow-sm transition">
-                              <span className={`text-xs font-extrabold uppercase tracking-wide ${color.text}`}>
-                                {ev.rawName}
-                              </span>
-                              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                {ev.normalizedSalt ? `Salt: ${ev.normalizedSalt} • ` : ''}
-                                {ev.valueOrDosage || ev.category}
-                              </p>
-                              <div className="mt-2 flex md:justify-end">
-                                {ev.verifiedByDoctor ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                                    <CheckCircle2 className="w-3 h-3" /> Verified
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-slate-400">Pending Review</span>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="hidden md:flex justify-end pr-4">
-                              <div className="w-12 h-12 rounded-full border border-teal-100 bg-[#F4FAFC] flex items-center justify-center text-[#0E8A9D]">
-                                <Icon className="w-5 h-5" />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="md:col-span-3 flex flex-col items-center justify-center relative py-4 order-1 md:order-2">
-                          <div
-                            className={`w-28 h-24 rounded-full border-[10px] border-transparent ${color.arc} flex items-center justify-center relative`}
-                          >
-                            <span className="text-sm font-extrabold text-[#0B3B5B]">
-                              {ev.eventDate || 'Recent'}
-                            </span>
-                            <div
-                              className={`w-8 h-8 rounded-full bg-white border-4 ${color.ring} shadow-md flex items-center justify-center absolute ${
-                                isEven ? '-top-3 -left-1' : '-top-3 -right-1'
+                      <details
+                        key={d.id}
+                        open
+                        className="p-4 rounded-2xl border border-teal-100 bg-[#F4FAFC]/60 hover:bg-[#F4FAFC] transition"
+                      >
+                        <summary className="font-bold text-sm text-[#0B3B5B] cursor-pointer flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {d.uploadedAt?.slice(0, 10)} · {d.documentType || 'DOCUMENT'} ·{' '}
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                d.status === 'NEEDS_REVIEW'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : verified
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-slate-200 text-slate-700'
                               }`}
                             >
-                              <div className={`w-2.5 h-2.5 rounded-full ${color.dot}`} />
-                            </div>
-                          </div>
-                        </div>
+                              {d.status === 'NEEDS_REVIEW'
+                                ? 'Awaiting doctor review'
+                                : verified
+                                ? 'Verified by doctor'
+                                : 'Not verified'}
+                            </span>
+                          </span>
+                          <span className="text-xs font-normal text-slate-400">{d.fileName}</span>
+                        </summary>
 
-                        <div className="md:col-span-4 order-3">
-                          {isEven ? (
-                            <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100/80 hover:shadow-sm transition">
-                              <span className={`text-xs font-extrabold uppercase tracking-wide ${color.text}`}>
-                                {ev.rawName}
-                              </span>
-                              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                {ev.normalizedSalt ? `Salt: ${ev.normalizedSalt} • ` : ''}
-                                {ev.valueOrDosage || ev.category}
+                        {items.length > 0 ? (
+                          <div className="mt-3 pt-3 border-t border-teal-100/80 space-y-1.5">
+                            {items.map((e) => (
+                              <p key={e.id} className="text-xs text-slate-700">
+                                <span className="font-bold text-[#0B3B5B]">{e.rawName}</span>{' '}
+                                {e.valueOrDosage || ''}{' '}
+                                <span className="text-slate-400">
+                                  ({e.normalizedSalt ? `Salt: ${e.normalizedSalt}` : 'ingredient unknown'})
+                                </span>
                               </p>
-                              <div className="mt-2">
-                                {ev.verifiedByDoctor ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                                    <CheckCircle2 className="w-3 h-3" /> Verified
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-slate-400">Pending Review</span>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="hidden md:flex justify-start pl-4">
-                              <div className="w-12 h-12 rounded-full border border-teal-100 bg-[#F4FAFC] flex items-center justify-center text-[#0E8A9D]">
-                                <Icon className="w-5 h-5" />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-amber-800 mt-2">
+                            Held in draft until a doctor reviews and confirms this document.
+                          </p>
+                        )}
+                      </details>
                     );
                   })}
                 </div>
               ) : (
                 <div className="text-center py-16">
-                  <p className="text-sm text-slate-500">No timeline entries yet.</p>
+                  <p className="text-sm text-slate-500">No documents on the timeline yet.</p>
                   <button
                     onClick={() => setActivePage('upload')}
                     className="mt-3 text-xs font-bold text-[#0E8A9D] underline cursor-pointer"
@@ -1122,50 +1289,406 @@ export default function App() {
           )}
 
           {/* ====================================================================
-              PAGE 5: DOCTOR-READY SUMMARY & VERIFY / CONFIRM / EDIT
+              PAGE 5: DOCTOR SUMMARY, DRAFT CORRECTION & VOICE-NOTE VERIFICATION
              ==================================================================== */}
           {activePage === 'doctor' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-[#0B3B5B] bg-teal-50 px-3 py-1 rounded-full">
-                      AI Clinical Brief
-                    </span>
-                    <button
-                      onClick={fetchDoctorSummary}
-                      disabled={loadingDocSummary}
-                      className="text-xs font-bold text-[#0E8A9D] hover:underline cursor-pointer"
-                    >
-                      {loadingDocSummary ? 'Generating...' : 'Regenerate'}
-                    </button>
+            <div className="space-y-6">
+              {/* SCREEN 1: DOCTOR DRAFT PRESCRIPTION CORRECTION (SIDE-BY-SIDE WITH SCAN) */}
+              {reviewDocs.length > 0 && (
+                <div className="bg-white rounded-3xl border-2 border-amber-300 p-7 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                      <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full">
+                        Action Required · {reviewDocs.length} Document(s) Awaiting Review
+                      </span>
+                      <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">
+                        Doctor Draft Correction & Confirmation
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Compare the original uploaded scan against the AI reading, fix any unclear medicines, and confirm into the patient&apos;s chart.
+                      </p>
+                    </div>
                   </div>
-                  <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-3">Doctor-Ready Summary</h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Structured clinical overview prepared for physician review.
-                  </p>
 
-                  <div className="mt-5 bg-[#F4FAFC] border border-teal-100 rounded-2xl p-5 text-xs text-slate-800 leading-relaxed whitespace-pre-line min-h-[280px]">
-                    {loadingDocSummary
-                      ? 'Synthesizing timeline, active salts, and lab findings...'
-                      : doctorSummary || 'Click Regenerate to build the doctor-ready clinical brief.'}
+                  <div className="space-y-4">
+                    {reviewDocs.map((doc) => {
+                      const isEditingThis = reviewingDocId === doc.id;
+                      const scanSrc = doc.fileUrl?.startsWith('http')
+                        ? doc.fileUrl
+                        : `${BACKEND_ORIGIN}${doc.fileUrl}`;
+
+                      return (
+                        <div key={doc.id} className="rounded-2xl bg-amber-50/50 border border-amber-200 p-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="font-extrabold text-sm text-[#0B3B5B]">{doc.fileName}</p>
+                              <p className="text-xs text-slate-500">
+                                Uploaded {doc.uploadedAt?.slice(0, 10)} · Type: {doc.documentType}
+                              </p>
+                            </div>
+                            {isDoctor ? (
+                              <button
+                                onClick={() => (isEditingThis ? setReviewingDocId(null) : openDraftReview(doc))}
+                                className="px-4 py-2 rounded-full bg-[#0B3B5B] hover:bg-[#0E8A9D] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                {isEditingThis ? 'Close Inspector' : 'Inspect Scan & Correct Draft'}
+                              </button>
+                            ) : (
+                              <span className="text-xs font-semibold text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
+                                Pending Doctor Verification
+                              </span>
+                            )}
+                          </div>
+
+                          {isDoctor && isEditingThis && (
+                            <div className="mt-5 pt-5 border-t border-amber-200 grid grid-cols-1 lg:grid-cols-12 gap-6">
+                              {/* Left: Original Prescription Scan */}
+                              <div className="lg:col-span-5 bg-white rounded-2xl border border-teal-100 p-3 flex flex-col">
+                                <p className="text-[11px] font-bold text-[#0B3B5B] mb-2">Original Uploaded Document</p>
+                                {doc.fileUrl?.toLowerCase().endsWith('.pdf') ? (
+                                  <iframe
+                                    src={scanSrc}
+                                    title={doc.fileName}
+                                    className="w-full h-80 rounded-xl border border-slate-200"
+                                  />
+                                ) : (
+                                  <img
+                                    src={scanSrc}
+                                    alt={doc.fileName}
+                                    className="w-full max-h-96 object-contain rounded-xl bg-slate-50 border border-slate-200"
+                                  />
+                                )}
+                                <a
+                                  href={scanSrc}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 text-[11px] font-bold text-[#0E8A9D] underline text-right"
+                                >
+                                  Open full resolution in new tab ↗
+                                </a>
+                              </div>
+
+                              {/* Right: Editable Extracted Draft Items */}
+                              <div className="lg:col-span-7 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-xs font-extrabold text-[#0B3B5B]">Corrected Clinical Items</p>
+                                  <button
+                                    type="button"
+                                    onClick={addDraftItem}
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0E8A9D] hover:underline cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" /> Add Item
+                                  </button>
+                                </div>
+
+                                {draftForm.items.map((item, idx) => (
+                                  <div
+                                    key={idx}
+                                    className={`p-3.5 rounded-2xl border bg-white space-y-2.5 ${
+                                      item.isUnclear ? 'border-amber-400 ring-1 ring-amber-300' : 'border-teal-100'
+                                    }`}
+                                  >
+                                    {item.isUnclear && (
+                                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg">
+                                        Flagged unclear by AI: {item.unclearReason || 'Verify strokes against scan'}
+                                      </p>
+                                    )}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                      <div>
+                                        <label className="text-[10px] font-bold text-slate-500">Medicine / Finding</label>
+                                        <input
+                                          type="text"
+                                          value={item.rawName}
+                                          onChange={(e) => updateDraftItem(idx, 'rawName', e.target.value)}
+                                          placeholder="e.g., Tab Augmentin 625"
+                                          className="w-full mt-0.5 px-3 py-1.5 rounded-xl bg-[#F4FAFC] border border-teal-100 text-xs"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="text-[10px] font-bold text-slate-500">Generic Salt</label>
+                                        <input
+                                          type="text"
+                                          value={item.normalizedSalt}
+                                          onChange={(e) => updateDraftItem(idx, 'normalizedSalt', e.target.value)}
+                                          placeholder="e.g., Amoxicillin + Clavulanic Acid"
+                                          className="w-full mt-0.5 px-3 py-1.5 rounded-xl bg-[#F4FAFC] border border-teal-100 text-xs"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="text-[10px] font-bold text-slate-500">Dosage / Frequency</label>
+                                        <input
+                                          type="text"
+                                          value={item.valueOrDosage}
+                                          onChange={(e) => updateDraftItem(idx, 'valueOrDosage', e.target.value)}
+                                          placeholder="e.g., 1-0-1 for 5 days"
+                                          className="w-full mt-0.5 px-3 py-1.5 rounded-xl bg-[#F4FAFC] border border-teal-100 text-xs"
+                                        />
+                                      </div>
+                                      <div className="flex items-end gap-2">
+                                        <div className="flex-1">
+                                          <label className="text-[10px] font-bold text-slate-500">Category</label>
+                                          <select
+                                            value={item.category}
+                                            onChange={(e) => updateDraftItem(idx, 'category', e.target.value)}
+                                            className="w-full mt-0.5 px-3 py-1.5 rounded-xl bg-[#F4FAFC] border border-teal-100 text-xs"
+                                          >
+                                            <option value="MEDICATION">MEDICATION</option>
+                                            <option value="LAB_RESULT">LAB_RESULT</option>
+                                            <option value="DIAGNOSIS">DIAGNOSIS</option>
+                                            <option value="PRECAUTION">PRECAUTION</option>
+                                          </select>
+                                        </div>
+                                        {draftForm.items.length > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => removeDraftItem(idx)}
+                                            className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                            title="Remove row"
+                                          >
+                                            <Trash2 className="w-4 h-4" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+
+                                <div className="flex justify-end gap-2 pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReviewingDocId(null)}
+                                    className="px-4 py-2 rounded-full text-xs font-bold text-slate-600 bg-white border border-slate-200 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={submittingDraft}
+                                    onClick={() => handleConfirmDraft(doc.id)}
+                                    className="px-5 py-2 rounded-full text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    {submittingDraft ? 'Confirming...' : 'Confirm & Commit to Record'}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* SCREEN 2: EDITABLE CLINICAL SUMMARY DRAFTS */}
+                <div className="lg:col-span-6 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#0B3B5B] bg-teal-50 px-3 py-1 rounded-full">
+                        Editable Clinical Summary
+                      </span>
+                      <button
+                        onClick={handleGenerateSummaryDraft}
+                        disabled={generatingSummaryDraft}
+                        className="px-3.5 py-1.5 rounded-full bg-[#0B3B5B] hover:bg-[#0E8A9D] text-white text-xs font-bold cursor-pointer"
+                      >
+                        {generatingSummaryDraft ? 'Drafting...' : '+ New Summary Draft'}
+                      </button>
+                    </div>
+                    <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-3">Doctor-Ready Clinical Briefs</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Generate an AI summary draft, edit clinical wording directly, and sign off as verified.
+                    </p>
+
+                    <div className="mt-5 space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                      {summaryNotes.length > 0 ? (
+                        summaryNotes.map((note) => (
+                          <div key={note.id} className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className="text-[11px] text-slate-400">{note.createdAt?.slice(0, 16)?.replace('T', ' ')}</span>
+                              {note.verified ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                                  <CheckCircle2 className="w-3 h-3" /> Verified by Doctor
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                                  Draft · Unverified
+                                </span>
+                              )}
+                            </div>
+
+                            {isDoctor && editingSummaryId === note.id ? (
+                              <div className="space-y-2.5">
+                                <textarea
+                                  rows={6}
+                                  value={summaryEditText}
+                                  onChange={(e) => setSummaryEditText(e.target.value)}
+                                  className="w-full p-3 rounded-xl bg-white border border-teal-200 text-xs leading-relaxed"
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    onClick={() => setEditingSummaryId(null)}
+                                    className="px-3 py-1.5 rounded-full text-xs font-bold text-slate-600 bg-white border border-slate-200 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    onClick={() => handleSaveAndVerifyNote(note.id, summaryEditText)}
+                                    className="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-[#0B3B5B] hover:bg-[#0E8A9D] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Save className="w-3.5 h-3.5" /> Save & Verify Summary
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">{note.text}</p>
+                                {isDoctor && (
+                                  <div className="mt-3 flex justify-end gap-2">
+                                    <button
+                                      onClick={() => {
+                                        setEditingSummaryId(note.id);
+                                        setSummaryEditText(note.text || '');
+                                      }}
+                                      className="px-3 py-1 rounded-full text-xs font-bold text-[#0B3B5B] bg-white border border-teal-200 hover:bg-teal-50 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" /> Edit
+                                    </button>
+                                    {!note.verified && (
+                                      <button
+                                        onClick={() => handleSaveAndVerifyNote(note.id)}
+                                        className="px-3 py-1 rounded-full text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer"
+                                      >
+                                        Verify As-Is
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 py-14 text-center">
+                          No summary drafts saved yet. Click &ldquo;+ New Summary Draft&rdquo; above to generate one.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* SCREEN 3: SAVED VOICE-NOTE TRANSCRIPT & AI ANSWER VERIFICATION */}
+                <div className="lg:col-span-6 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
+                        Saved Voice & Chat Log
+                      </span>
+                      <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Verify Saved Voice Notes</h2>
+                    </div>
+                    <Mic className="w-5 h-5 text-[#0E8A9D]" />
+                  </div>
+
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                    {voiceNotes.length > 0 ? (
+                      voiceNotes.map((vn) => (
+                        <div key={vn.id} className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-slate-400">{vn.createdAt?.slice(0, 16)?.replace('T', ' ')}</span>
+                            {vn.verified ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                                <CheckCircle2 className="w-3 h-3" /> Verified by Doctor
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                                Not yet verified
+                              </span>
+                            )}
+                          </div>
+
+                          {isDoctor && editingVoiceId === vn.id ? (
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-bold text-slate-500">Edit Patient Voice Transcript</label>
+                              <textarea
+                                rows={2}
+                                value={voiceEditText}
+                                onChange={(e) => setVoiceEditText(e.target.value)}
+                                className="w-full p-2.5 rounded-xl bg-white border border-teal-200 text-xs"
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => setEditingVoiceId(null)}
+                                  className="px-3 py-1 rounded-full text-xs font-bold text-slate-600 bg-white border border-slate-200 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  onClick={() => handleSaveAndVerifyNote(vn.id, voiceEditText)}
+                                  className="px-3.5 py-1 rounded-full text-xs font-bold text-white bg-[#0B3B5B] hover:bg-[#0E8A9D] cursor-pointer"
+                                >
+                                  Save & Verify
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-xs font-bold text-[#0B3B5B]">Patient asked: &ldquo;{vn.text}&rdquo;</p>
+                              {vn.answer && (
+                                <p className="text-xs text-slate-600 bg-white p-3 rounded-xl border border-teal-100/80 whitespace-pre-line">
+                                  {vn.answer}
+                                </p>
+                              )}
+                              {isDoctor && (
+                                <div className="flex justify-end gap-2 pt-1">
+                                  <button
+                                    onClick={() => {
+                                      setEditingVoiceId(vn.id);
+                                      setVoiceEditText(vn.text || '');
+                                    }}
+                                    className="px-3 py-1 rounded-full text-xs font-bold text-[#0B3B5B] bg-white border border-teal-200 hover:bg-teal-50 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" /> Edit Transcript
+                                  </button>
+                                  {!vn.verified && (
+                                    <button
+                                      onClick={() => handleSaveAndVerifyNote(vn.id)}
+                                      className="px-3 py-1 rounded-full text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer"
+                                    >
+                                      Verify Note
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-slate-400 py-14 text-center">
+                        No voice or chat notes saved for this patient yet.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
 
-              <div className="lg:col-span-7 bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
+              {/* EXISTING RECORD ITEMS VERIFICATION */}
+              <div className="bg-white rounded-3xl border border-teal-100 p-7 shadow-sm">
                 <div className="flex items-center justify-between mb-5">
                   <div>
                     <span className="text-[11px] font-bold text-[#0E8A9D] bg-teal-50 px-3 py-1 rounded-full">
-                      Physician Sign-Off
+                      Committed Timeline Entries
                     </span>
-                    <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Verify, Confirm & Edit Records</h2>
+                    <h2 className="text-xl font-extrabold text-[#0B3B5B] mt-2">Verify & Edit Extracted Items</h2>
                   </div>
                   <Stethoscope className="w-6 h-6 text-[#0E8A9D]" />
                 </div>
 
                 {summary?.timeline?.length > 0 ? (
-                  <div className="space-y-3.5 max-h-[540px] overflow-y-auto pr-1">
+                  <div className="space-y-3.5 max-h-[420px] overflow-y-auto pr-1">
                     {summary.timeline.map((ev) => (
                       <div key={ev.id} className="p-4 rounded-2xl bg-[#F4FAFC] border border-teal-100">
                         {isDoctor && editingEventId === ev.id ? (
@@ -1233,7 +1756,7 @@ export default function App() {
                                 <h4 className="font-bold text-sm text-[#0B3B5B]">{ev.rawName}</h4>
                               </div>
                               <p className="text-xs text-slate-500 mt-1">
-                                Salt: {ev.normalizedSalt || '—'} • Dosage/Value: {ev.valueOrDosage || '—'}
+                                Salt: {ev.normalizedSalt || 'ingredient unknown'} • Dosage/Value: {ev.valueOrDosage || '—'}
                               </p>
                             </div>
 
@@ -1251,7 +1774,7 @@ export default function App() {
                                 </button>
                               ) : (
                                 <span className="text-xs font-semibold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
-                                  Awaiting Doctor Sign-Off
+                                  Not verified
                                 </span>
                               )}
 
@@ -1271,7 +1794,7 @@ export default function App() {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-400 py-14 text-center">No records available to verify yet.</p>
+                  <p className="text-xs text-slate-400 py-10 text-center">No committed records available yet.</p>
                 )}
               </div>
             </div>

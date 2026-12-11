@@ -33,6 +33,8 @@ public class DocumentExtractionService {
 
         String prompt = """
                 You are a strict clinical prescription and medical report parser.
+                This is an Indian prescription, possibly handwritten, with English and regional script.
+                Dose patterns like 1-0-1 mean morning-afternoon-night. OD/BD/TDS/SOS are frequencies.
                 Analyze the uploaded document and return ONLY valid JSON matching this schema:
                 {
                   "documentType": "PRESCRIPTION | LAB_REPORT | DISCHARGE_SUMMARY",
@@ -52,9 +54,10 @@ public class DocumentExtractionService {
 
                 CRITICAL SAFETY RULES:
                 1. NEVER guess or autocomplete smudged, blurry, cut-off, or illegible handwriting.
-                2. If a medicine name is hard to read, or if a medication's strength/dosage/frequency is missing or ambiguous, set "isUnclear": true and describe the issue in "unclearReason".
-                3. Extract all precautions (e.g., "Take after food", "Avoid alcohol", "Do not drive") into the "precautions" array.
-                4. Return ONLY raw JSON without markdown code fences.
+                2. If more than one medicine name could match the strokes, set isUnclear=true and list the candidates in unclearReason. Never pick one.
+                3. If a medicine name is hard to read, or if a medication's strength/dosage/frequency is missing or ambiguous, set "isUnclear": true and describe the issue in "unclearReason".
+                4. Extract all precautions (e.g., "Take after food", "Avoid alcohol", "Do not drive") into the "precautions" array.
+                5. Return ONLY raw JSON without markdown code fences.
                 """;
 
         Map<String, Object> body = Map.of(

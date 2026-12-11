@@ -11,9 +11,7 @@ import com.example.demo.repository.UserRepository;
 import com.example.demo.service.MedSutraService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,14 +42,6 @@ public class MedSutraController {
     @GetMapping("/users")
     public ResponseEntity<List<User>> getAllUsers() {
         return ResponseEntity.ok(userRepository.findAll());
-    }
-
-
-    @PostMapping("/patients/{patientId}/documents")
-    public ResponseEntity<?> uploadDocument(
-            @PathVariable UUID patientId,
-            @RequestParam("file") MultipartFile file) throws IOException {
-        return ResponseEntity.ok(medSutraService.processUploadedDocument(patientId, file));
     }
 
     @GetMapping("/patients/{patientId}/summary")
@@ -108,13 +98,14 @@ public class MedSutraController {
     @GetMapping("/patients/{patientId}/doctor-summary")
     public ResponseEntity<?> getDoctorReadySummary(@PathVariable UUID patientId) {
         List<SafetyAlert> alerts = alertRepository.findByPatientIdAndResolvedFalseOrderByCreatedAtDesc(patientId);
+        boolean hasCritical = alerts.stream().anyMatch(a -> "CRITICAL".equalsIgnoreCase(a.getSeverity()));
         String prompt = "Generate a structured, doctor-ready clinical summary based on the patient's records. " +
                 "Include: 1) Chief Conditions/Diagnoses, 2) Active Medications & Normalized Salts, " +
                 "3) Key Lab/Vital Findings, and 4) Items Pending Doctor Confirmation. Keep it concise and clinical.";
         String summaryText = medSutraService.askMedicalAssistant(patientId, prompt, "English");
         return ResponseEntity.ok(Map.of(
                 "summary", summaryText,
-                "conflictDetected", !alerts.isEmpty(),
+                "conflictDetected", hasCritical,
                 "alerts", alerts
         ));
     }
@@ -125,7 +116,8 @@ public class MedSutraController {
             @PathVariable UUID patientId,
             @RequestParam(defaultValue = "English") String language) {
         List<SafetyAlert> alerts = alertRepository.findByPatientIdAndResolvedFalseOrderByCreatedAtDesc(patientId);
-        if (!alerts.isEmpty()) {
+        boolean hasCritical = alerts.stream().anyMatch(a -> "CRITICAL".equalsIgnoreCase(a.getSeverity()));
+        if (hasCritical) {
             return ResponseEntity.ok(Map.of(
                     "conflictDetected", true,
                     "plan", "Medication or allergy conflict detected. AI dietary and supplement suggestions are paused. Please consult your doctor immediately."
@@ -148,7 +140,8 @@ public class MedSutraController {
             @PathVariable UUID patientId,
             @RequestBody Map<String, String> payload) {
         List<SafetyAlert> alerts = alertRepository.findByPatientIdAndResolvedFalseOrderByCreatedAtDesc(patientId);
-        if (!alerts.isEmpty()) {
+        boolean hasCritical = alerts.stream().anyMatch(a -> "CRITICAL".equalsIgnoreCase(a.getSeverity()));
+        if (hasCritical) {
             return ResponseEntity.ok(Map.of(
                     "conflictDetected", true,
                     "answer", "⚠️ CONFLICT DETECTED: MedSutra does not provide AI commentary when an active drug or allergy conflict is present. Please consult your doctor immediately."

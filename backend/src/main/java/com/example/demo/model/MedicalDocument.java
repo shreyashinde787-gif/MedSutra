@@ -24,6 +24,11 @@ public class MedicalDocument {
 
     private String documentType;
 
+    private String status; // NEEDS_REVIEW or VERIFIED, or PENDING
+
+    @Column(columnDefinition = "text")
+    private String draftJson; // what the AI read, not yet trusted
+
     private LocalDateTime uploadedAt = LocalDateTime.now();
 
     public UUID getId() { return id; }
@@ -40,6 +45,12 @@ public class MedicalDocument {
 
     public String getDocumentType() { return documentType; }
     public void setDocumentType(String documentType) { this.documentType = documentType; }
+
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+
+    public String getDraftJson() { return draftJson; }
+    public void setDraftJson(String draftJson) { this.draftJson = draftJson; }
 
     public LocalDateTime getUploadedAt() { return uploadedAt; }
     public void setUploadedAt(LocalDateTime uploadedAt) { this.uploadedAt = uploadedAt; }

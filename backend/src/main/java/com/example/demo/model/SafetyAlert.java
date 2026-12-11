@@ -16,6 +16,8 @@ public class SafetyAlert {
     @JoinColumn(name = "patient_id", nullable = false)
     private User patient;
 
+    private UUID documentId;
+
     @Column(nullable = false)
     private String severity;
 
@@ -34,6 +36,9 @@ public class SafetyAlert {
 
     public User getPatient() { return patient; }
     public void setPatient(User patient) { this.patient = patient; }
+
+    public UUID getDocumentId() { return documentId; }
+    public void setDocumentId(UUID documentId) { this.documentId = documentId; }
 
     public String getSeverity() { return severity; }
     public void setSeverity(String severity) { this.severity = severity; }
