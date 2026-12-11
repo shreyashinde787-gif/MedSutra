@@ -51,14 +51,13 @@ public class SecurityConfig implements WebMvcConfigurer {
         converter.setJwtGrantedAuthoritiesConverter(roles);
 
         return http
-            .csrf(c -> c.disable()) // safe here: token is sent in a header, not a cookie
+            .csrf(c -> c.disable())
             .cors(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/api/auth/**", "/error", "/uploads/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users").hasRole("DOCTOR")
                 .requestMatchers("/api/events/**", "/api/alerts/**", "/api/documents/**", "/api/notes/**").hasRole("DOCTOR")
-                // a patient may open only their own record
                 .requestMatchers("/api/patients/{patientId}/**").access((auth, ctx) -> {
                     var u = auth.get();
                     boolean doctor = u.getAuthorities().stream()
@@ -73,7 +72,10 @@ public class SecurityConfig implements WebMvcConfigurer {
 
     @Bean CorsConfigurationSource corsConfigurationSource() {
         var c = new CorsConfiguration();
-        c.setAllowedOrigins(List.of("http://localhost:5173"));
+        c.setAllowedOrigins(List.of(
+            "http://localhost:5173",
+            "https://med-sutra.vercel.app"
+        ));
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         c.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         var src = new UrlBasedCorsConfigurationSource();
