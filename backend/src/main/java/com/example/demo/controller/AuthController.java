@@ -3,60 +3,134 @@ package com.example.demo.controller;
 import com.example.demo.model.User;
 import com.example.demo.repository.UserRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    record Register(String fullName, String email, String password, List<String> knownAllergies) {}
-    record Login(String email, String password) {}
-    record Session(String token, UUID userId, String role, String fullName) {}
 
-    private final UserRepository users;
-    private final PasswordEncoder passwords;
-    private final JwtEncoder jwt;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtEncoder jwtEncoder;
+    private final SecureRandom random = new SecureRandom();
 
-    public AuthController(UserRepository users, PasswordEncoder passwords, JwtEncoder jwt) {
-        this.users = users; this.passwords = passwords; this.jwt = jwt;
+    public AuthController(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtEncoder jwtEncoder) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtEncoder = jwtEncoder;
     }
 
     @PostMapping("/register")
-    public Session register(@RequestBody Register r) {
-        if (r.fullName() == null || r.fullName().isBlank() || r.email() == null || !r.email().contains("@")
-                || r.password() == null || r.password().length() < 8 || r.password().length() > 64)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a name, email and 8-64 character password");
-        String email = r.email().trim().toLowerCase(Locale.ROOT);
-        if (users.findByEmail(email).isPresent())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "That email is already registered");
-        User u = User.builder().fullName(r.fullName().trim()).email(email)
-                .role(User.Role.PATIENT) // never accept a role from the client
-                .passwordHash(passwords.encode(r.password()))
-                .knownAllergies(r.knownAllergies() == null ? new ArrayList<>() : new ArrayList<>(r.knownAllergies()))
-                .build();
-        return session(users.save(u));
+    public ResponseEntity<?> register(@RequestBody Map<String, Object> body) {
+        String fullName = stringVal(body.get("fullName"));
+        String email = stringVal(body.get("email")).toLowerCase();
+        String password = stringVal(body.get("password"));
+        String preferredLanguage = body.containsKey("preferredLanguage")
+                ? stringVal(body.get("preferredLanguage")) : "English";
+
+        if (fullName.isBlank() || email.isBlank() || password.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Full name, email, and password are required."));
+        }
+        if (userRepository.existsByEmail(email)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "An account with this email already exists."));
+        }
+
+        boolean isDoctor = email.endsWith("@medsutra.in");
+        User user = new User();
+        user.setFullName(fullName);
+        user.setEmail(email);
+        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setPreferredLanguage(preferredLanguage);
+        user.setRole(isDoctor ? User.Role.DOCTOR : User.Role.PATIENT);
+
+        if (!isDoctor) {
+            user.setPatientCode(generateUniquePatientCode());
+        }
+
+        if (body.get("knownAllergies") instanceof List<?> list) {
+            List<String> allergies = list.stream()
+                    .map(Object::toString)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            user.setKnownAllergies(new ArrayList<>(allergies));
+        }
+
+        User saved = userRepository.save(user);
+        return ResponseEntity.status(HttpStatus.CREATED).body(buildAuthResponse(saved));
     }
 
     @PostMapping("/login")
-    public Session login(@RequestBody Login r) {
-        return users.findByEmail(String.valueOf(r.email()).trim().toLowerCase(Locale.ROOT))
-                .filter(u -> r.password() != null && u.getPasswordHash() != null
-                        && passwords.matches(r.password(), u.getPasswordHash()))
-                .map(this::session)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password"));
+    public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
+        // Accepts either "identifier" or "email" so existing frontend calls keep working
+        String identifier = stringVal(body.containsKey("identifier") ? body.get("identifier") : body.get("email"));
+        String password = stringVal(body.get("password"));
+
+        if (identifier.isBlank() || password.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Email / 5-digit Patient ID and password are required."));
+        }
+
+        Optional<User> userOpt = identifier.matches("^\\d{5}$")
+                ? userRepository.findByPatientCode(identifier)
+                : userRepository.findByEmail(identifier.toLowerCase());
+
+        if (userOpt.isEmpty() || !passwordEncoder.matches(password, userOpt.get().getPasswordHash())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Invalid email/Patient ID or password."));
+        }
+
+        return ResponseEntity.ok(buildAuthResponse(userOpt.get()));
     }
 
-    private Session session(User u) {
-        var claims = JwtClaimsSet.builder().subject(u.getId().toString())
-                .claim("role", u.getRole().name())
-                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600)).build();
-        String token = jwt.encode(JwtEncoderParameters.from(
+    private String generateUniquePatientCode() {
+        String code;
+        do {
+            code = String.valueOf(10000 + random.nextInt(90000));
+        } while (userRepository.existsByPatientCode(code));
+        return code;
+    }
+
+    private Map<String, Object> buildAuthResponse(User user) {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("medsutra")
+                .issuedAt(now)
+                .expiresAt(now.plus(7, ChronoUnit.DAYS))
+                .subject(user.getId().toString())
+                .claim("role", user.getRole().name())
+                .claim("email", user.getEmail())
+                .build();
+
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
-        return new Session(token, u.getId(), u.getRole().name(), u.getFullName());
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("token", token);
+        resp.put("userId", user.getId().toString());
+        resp.put("fullName", user.getFullName());
+        resp.put("email", user.getEmail());
+        resp.put("role", user.getRole().name());
+        resp.put("patientCode", user.getPatientCode()); // null for doctors
+        return resp;
+    }
+
+    private String stringVal(Object obj) {
+        return obj == null ? "" : obj.toString().trim();
     }
 }
